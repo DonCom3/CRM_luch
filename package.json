@@ -1,0 +1,1 @@
+{"description":"Командная CRM «ЛучСтрой Групп» — пожарная безопасность","engines":{"node":">=22.5"},"name":"luchsg-crm-team","private":true,"scripts":{"start":"node server.js","test":"node test/smoke.js"},"type":"commonjs","version":"1.0.0"}

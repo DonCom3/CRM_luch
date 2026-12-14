@@ -1,0 +1,107 @@
+'use strict';
+/* Smoke-тест: поднимает сервер на временном каталоге со случайными временными
+   паролями (только в env процесса) и проверяет основной сценарий. */
+const { spawn } = require('node:child_process');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const crypto = require('node:crypto');
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'crm-test-'));
+const PORT = 3107;
+const initPw = () => 'Tmp-' + crypto.randomBytes(9).toString('hex');
+const env = { ...process.env, PORT: String(PORT), DATA_DIR: tmp, COOKIE_SECURE: '0',
+  INITIAL_PASSWORD_KVV123: initPw(), INITIAL_PASSWORD_VILKOV123: initPw(), INITIAL_PASSWORD_LYUTYY123: initPw() };
+const base = `http://127.0.0.1:${PORT}`;
+let cookie = '';
+async function req(p, opts = {}) {
+  const r = await fetch(base + p, { method: opts.method || 'GET',
+    headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch', Cookie: cookie },
+    body: opts.body ? JSON.stringify(opts.body) : undefined });
+  const set = r.headers.get('set-cookie');
+  if (set) cookie = set.split(';')[0];
+  return { status: r.status, data: await r.json().catch(() => ({})) };
+}
+function assert(cond, msg) { if (!cond) throw new Error('FAIL: ' + msg); console.log('ok -', msg); }
+
+(async () => {
+  const srv = spawn('node', ['server.js'], { cwd: path.join(__dirname, '..'), env, stdio: 'pipe' });
+  try {
+    for (let i = 0; i < 50; i++) {
+      try { const r = await fetch(base + '/api/health'); if (r.ok) break; } catch {}
+      await new Promise(r => setTimeout(r, 200));
+    }
+    let r = await req('/api/login', { method: 'POST', body: { login: 'KVV123', password: 'wrong' } });
+    assert(r.status === 401, 'неверный пароль отклонён');
+    r = await req('/api/login', { method: 'POST', body: { login: 'KVV123', password: env.INITIAL_PASSWORD_KVV123 } });
+    assert(r.status === 200 && r.data.must_change === true && r.data.role === 'admin', 'логин admin, требуется смена пароля');
+    r = await req('/api/state');
+    assert(r.status === 403, 'до смены пароля CRM закрыта');
+    const newPw = 'New-' + crypto.randomBytes(9).toString('hex');
+    r = await req('/api/change-password', { method: 'POST', body: { current: env.INITIAL_PASSWORD_KVV123, next: 'short' } });
+    assert(r.status === 400, 'короткий пароль отклонён');
+    r = await req('/api/change-password', { method: 'POST', body: { current: env.INITIAL_PASSWORD_KVV123, next: newPw } });
+    assert(r.status === 200, 'пароль сменён');
+    r = await req('/api/clients', { method: 'POST', body: { name: 'ООО Тест', contact: 'Иван', phone: '+7 900 000-00-00' } });
+    assert(r.status === 201, 'клиент создан'); const clientId = r.data.id;
+    r = await req('/api/deals', { method: 'POST', body: { title: 'Склад Тест', client_id: clientId,
+      service: 'Аудит', address: 'Москва, ул. Тестовая, 1', area: 1200, amount: 150000, source: 'Сайт',
+      next_step: 'Позвонить', next_step_date: '2999-01-01', contract_amount: 150000, paid: 50000 } });
+    assert(r.status === 201, 'объект создан'); const dealId = r.data.id;
+    r = await req('/api/deals/' + dealId, { method: 'PUT', body: { stage: 'refusal' } });
+    assert(r.status === 400, 'отказ без причины отклонён');
+    r = await req(`/api/deals/${dealId}/events`, { method: 'POST', body: { kind: 'call', text: 'Обсудили обследование' } });
+    assert(r.status === 201, 'запись истории добавлена');
+    r = await req(`/api/deals/${dealId}/docs`, { method: 'PUT', body: { doc_key: 'plan', done: true } });
+    assert(r.status === 200, 'документ отмечен');
+    r = await req('/api/tasks', { method: 'POST', body: { title: 'Подготовить КП', client_id: clientId, due_date: '2999-01-02' } });
+    assert(r.status === 201, 'задача создана'); const taskId = r.data.id;
+    r = await req('/api/state');
+    assert(r.data.deals[0].debt === 100000 && r.data.deals[0].docs.plan === true, 'долг и чек-лист считаются');
+    r = await req('/api/analytics');
+    assert(r.data.sources['Сайт'] === 1 && r.data.debts.length === 1, 'аналитика работает');
+    r = await req('/api/tasks/' + taskId, { method: 'DELETE' });
+    assert(r.status === 200, 'задача мягко удалена');
+    r = await req('/api/audit');
+    assert(r.data.scope === 'all' && r.data.rows.some(x => x.action === 'delete' && x.entity === 'task')
+      && r.data.deleted.some(x => x.entity === 'task'), 'аудит admin видит удаление и удалённые записи');
+    // управление пользователями (admin)
+    r = await req('/api/users', { method: 'POST', body: { login: 'TestUser1', role: 'manager' } });
+    assert(r.status === 201 && r.data.temp_password && r.data.temp_password.length >= 12,
+      'admin создал пользователя, временный пароль выдан один раз');
+    const createdId = r.data.id; let tmpPw = r.data.temp_password;
+    r = await req(`/api/users/${createdId}/reset-password`, { method: 'POST' });
+    assert(r.status === 200 && r.data.temp_password && r.data.temp_password !== tmpPw, 'сброс пароля выдаёт новый временный');
+    tmpPw = r.data.temp_password;
+    const adminCookie = cookie; cookie = '';
+    r = await req('/api/login', { method: 'POST', body: { login: 'TestUser1', password: tmpPw } });
+    assert(r.status === 200 && r.data.must_change === true, 'вход по временному паролю требует смены');
+    cookie = adminCookie;
+    r = await req('/api/users/' + createdId, { method: 'PUT', body: { disabled: true } });
+    assert(r.status === 200, 'пользователь отключён');
+    cookie = '';
+    r = await req('/api/login', { method: 'POST', body: { login: 'TestUser1', password: tmpPw } });
+    assert(r.status === 401, 'отключённый пользователь не может войти');
+    cookie = adminCookie;
+    r = await req('/api/users/' + createdId, { method: 'PUT', body: { disabled: false } });
+    assert(r.status === 200, 'пользователь включён обратно');
+    r = await req('/api/audit');
+    assert(r.data.rows.some(x => x.action === 'user_create') && r.data.rows.some(x => x.action === 'password_reset')
+      && r.data.rows.some(x => x.action === 'user_disable'), 'действия с пользователями в аудите (без паролей)');
+    assert(!JSON.stringify(r.data).includes(tmpPw), 'временный пароль не попал в аудит');
+    // менеджер: свой журнал, чужих действий не видно
+    cookie = '';
+    r = await req('/api/login', { method: 'POST', body: { login: 'Vilkov123', password: env.INITIAL_PASSWORD_VILKOV123 } });
+    assert(r.status === 200 && r.data.role === 'manager', 'логин manager');
+    const mgrPw = 'Mgr-' + crypto.randomBytes(9).toString('hex');
+    await req('/api/change-password', { method: 'POST', body: { current: env.INITIAL_PASSWORD_VILKOV123, next: mgrPw } });
+    r = await req('/api/audit');
+    assert(r.data.scope === 'own' && r.data.rows.every(x => x.login === 'Vilkov123'), 'manager видит только свои действия');
+    r = await req('/api/users');
+    assert(r.status === 403, 'manager не имеет доступа к управлению пользователями');
+    console.log('\nSMOKE TEST PASSED');
+  } finally {
+    srv.kill();
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+})().catch(e => { console.error(e.message); process.exit(1); });

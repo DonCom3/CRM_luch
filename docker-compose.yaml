@@ -1,0 +1,22 @@
+services:
+  crm:
+    build: .
+    container_name: luchsg-crm
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      PORT: "3000"
+      DATA_DIR: /data
+    ports:
+      # Слушаем только localhost: наружу CRM отдаёт reverse-proxy (Caddy/nginx) с HTTPS.
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - crm_data:/data
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  crm_data:
