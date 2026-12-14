@@ -63,6 +63,12 @@ function render() {
       <span class="user-chip">${esc(me.login)} · ${me.role === 'admin' ? 'администратор' : 'менеджер'}</span>
       <button class="small" id="logout">Выйти</button>
     </header>
+    <div class="quick-actions">
+      <button class="primary" id="qa-client">+ Клиент</button>
+      <button class="primary" id="qa-deal">+ Объект</button>
+      <button class="primary" id="qa-task">+ Задача</button>
+      ${me.role === 'admin' ? '<button class="primary" id="qa-user">+ Пользователь</button>' : ''}
+    </div>
     <div class="stats">
       <div class="stat glass"><div class="v">${active.length}</div><div class="l">объектов в работе</div></div>
       <div class="stat glass"><div class="v">${money(funnelSum)}</div><div class="l">сумма воронки</div></div>
@@ -75,6 +81,10 @@ function render() {
       .map(([k,l]) => `<button data-tab="${k}" class="${tab===k?'active':''}">${l}</button>`).join('')}</div>
     <div id="view"></div>
   </div>`;
+  $('#qa-client').onclick = () => clientForm();
+  $('#qa-deal').onclick = () => dealForm();
+  $('#qa-task').onclick = () => taskForm();
+  const qaUser = $('#qa-user'); if (qaUser) qaUser.onclick = () => { tab = 'users'; render(); };
   $('#logout').onclick = async () => { await api('/api/logout', { method:'POST' }); me = null; renderAuth(); };
   document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { tab = b.dataset.tab; render(); });
   ({ funnel: viewFunnel, clients: viewClients, tasks: viewTasks, analytics: viewAnalytics, journal: viewJournal, users: viewUsers })[tab]();
@@ -250,6 +260,21 @@ function clientForm(c = {}) {
   };
 }
 
+function taskForm() {
+  modal(`<h2>Новая задача</h2><div class="grid2">
+    ${field('Задача *', inp('t-title'))}${field('Срок', inp('t-due', '', 'date'))}
+    ${field('Клиент', sel('t-client', [['','—'], ...S.clients.map(c => [c.id, c.name])], ''))}</div>
+    <div class="err" id="t-err"></div>
+    <div style="display:flex;gap:10px"><button class="primary" id="t-save">Сохранить</button>
+    <button id="t-cancel">Отмена</button></div>`);
+  $('#t-cancel').onclick = closeModal;
+  $('#t-save').onclick = async () => {
+    try { await api('/api/tasks', { method:'POST', body:{ title:$('#t-title').value,
+      due_date:$('#t-due').value, client_id:$('#t-client').value || null } });
+      closeModal(); await load();
+    } catch (e) { $('#t-err').textContent = e.message; }
+  };
+}
 function viewTasks() {
   const todayStr = new Date().toISOString().slice(0,10);
   $('#view').innerHTML = `<div class="toolbar"><button class="primary" id="new-task">+ Новая задача</button></div>
@@ -259,21 +284,7 @@ function viewTasks() {
         <div class="muted">${esc(clientName(t.client_id))} ${t.created_by ? '· создал ' + esc(t.created_by) : ''}</div></div>
       <span class="${!t.done && t.due_date && t.due_date < todayStr ? 'overdue' : 'muted'}">${t.due_date || 'без срока'}</span>
       <button class="small danger" data-t-del="${t.id}">Удалить</button></div>`).join('') || '<div class="muted">Задач нет</div>'}</div>`;
-  $('#new-task').onclick = () => {
-    modal(`<h2>Новая задача</h2><div class="grid2">
-      ${field('Задача *', inp('t-title'))}${field('Срок', inp('t-due', '', 'date'))}
-      ${field('Клиент', sel('t-client', [['','—'], ...S.clients.map(c => [c.id, c.name])], ''))}</div>
-      <div class="err" id="t-err"></div>
-      <div style="display:flex;gap:10px"><button class="primary" id="t-save">Сохранить</button>
-      <button id="t-cancel">Отмена</button></div>`);
-    $('#t-cancel').onclick = closeModal;
-    $('#t-save').onclick = async () => {
-      try { await api('/api/tasks', { method:'POST', body:{ title:$('#t-title').value,
-        due_date:$('#t-due').value, client_id:$('#t-client').value || null } });
-        closeModal(); await load();
-      } catch (e) { $('#t-err').textContent = e.message; }
-    };
-  };
+  $('#new-task').onclick = () => taskForm();
   document.querySelectorAll('[data-t-done]').forEach(cb => cb.onchange = async () => {
     await api('/api/tasks/' + cb.dataset.tDone, { method:'PUT', body:{ done: cb.checked } }); await load();
   });
