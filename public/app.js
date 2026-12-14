@@ -199,9 +199,21 @@ async function dealCard(id) {
       <button class="small danger" data-ev-del="${ev.id}">удалить</button></div></div>`).join('') || '<div class="muted">Записей пока нет</div>'}</div>
     <div class="muted" style="margin-top:12px">Создал: ${esc(d.created_by)} · изменил: ${esc(d.updated_by)} · ${new Date(d.updated_at).toLocaleString('ru-RU')}</div>
     <div style="display:flex;gap:10px;margin-top:14px;flex-wrap:wrap">
-      <button class="primary" id="d-edit">Редактировать</button><button id="d-close">Закрыть</button></div>`);
+      <button class="primary" id="d-edit">Редактировать</button>
+      ${d.service === 'Монтаж' ? '<button class="primary" id="d-to">Предложить ТО → новая сделка</button>' : ''}
+      <button id="d-close">Закрыть</button></div>`);
   $('#d-close').onclick = closeModal;
   $('#d-edit').onclick = () => dealForm(d);
+  const toBtn = $('#d-to');
+  if (toBtn) toBtn.onclick = async () => {
+    if (!confirm('Создать отдельную сделку на ТО по этому объекту? Клиент, адрес и площадь подтянутся, останется указать сумму и предложить клиенту.')) return;
+    const dt = new Date(Date.now() + 7*864e5).toISOString().slice(0,10);
+    try { await api('/api/deals', { method:'POST', body:{ title: d.title + ' — ТО', client_id: d.client_id,
+      stage:'new', service:'ТО', address:d.address, area:d.area, source:d.source,
+      next_step:'Предложить ТО после монтажа', next_step_date:dt } });
+      closeModal(); tab = 'funnel'; await load();
+    } catch (e) { alert(e.message); }
+  };
   document.querySelectorAll('[data-doc]').forEach(cb => cb.onchange = async () => {
     await api(`/api/deals/${id}/docs`, { method:'PUT', body:{ doc_key:cb.dataset.doc, done:cb.checked } });
     S = await api('/api/state');
@@ -300,6 +312,8 @@ async function viewAnalytics() {
   const counts = obj => Object.entries(obj).map(([k,v]) =>
     `<div class="row"><span style="flex:1">${esc(k)}</span><b>${v}</b></div>`).join('');
   $('#view').innerHTML =
+    block('Услуги: сделки и суммы', (a.services||[]).map(x => `<div class="row"><span style="flex:1">${esc(x.service)}</span>
+      <span class="muted">в работе: ${x.active} · всего: ${x.count}</span><b>${money(x.sum)}</b></div>`).join('')) +
     block('Источники заявок', counts(a.sources)) +
     block('Причины отказа', counts(a.refusals)) +
     block('Долги клиентов', a.debts.map(d => `<div class="row"><span style="flex:1">${esc(d.title)}</span>

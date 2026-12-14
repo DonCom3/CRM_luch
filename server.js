@@ -61,7 +61,9 @@ if (!db.prepare("SELECT name FROM pragma_table_info('users') WHERE name='disable
   db.exec('ALTER TABLE users ADD COLUMN disabled INTEGER NOT NULL DEFAULT 0');
 
 const STAGES = ['new','survey','proposal','contract','work','done','refusal'];
-const SERVICES = ['Аудит','Расчёт рисков и категорий','СОУЭ','Документация для МЧС','Монтаж и ТО'];
+const SERVICES = ['Проектирование','Монтаж','ТО','Аудит','Расчёт рисков и категорий','СОУЭ','Документация для МЧС'];
+/* Монтаж и ТО — разные услуги: старые записи «Монтаж и ТО» считаем монтажом, ТО заводится отдельной сделкой */
+db.exec("UPDATE deals SET service='Монтаж' WHERE service='Монтаж и ТО'");
 const SOURCES = ['Сайт','Звонок','Рекомендация','Другое'];
 const DOCS = ['plan','photo','proposal','contract','acts'];
 const now = () => new Date().toISOString();
@@ -420,6 +422,9 @@ async function api(req, res, url) {
     const countBy = (arr, f) => arr.reduce((acc, x) => { const k = f(x) || 'Не указан'; acc[k] = (acc[k]||0)+1; return acc; }, {});
     return send(res, 200, {
       sources: countBy(deals, d => d.source),
+      services: SERVICES.map(sv => { const ds = deals.filter(d => d.service === sv);
+        return { service: sv, count: ds.length, sum: ds.reduce((a,d) => a + (d.amount||0), 0),
+          active: ds.filter(d => d.stage !== 'done' && d.stage !== 'refusal').length }; }),
       refusals: countBy(deals.filter(d => d.stage === 'refusal'), d => d.refusal_reason),
       debts: deals.filter(d => d.debt > 0 && d.stage !== 'refusal')
         .map(d => ({ id: d.id, title: d.title, debt: d.debt, next_payment_date: d.next_payment_date })),
