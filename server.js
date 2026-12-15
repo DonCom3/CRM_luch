@@ -292,7 +292,13 @@ async function api(req, res, url) {
   }
 
   const user = sessionUser(req);
-  if (!user) return send(res, 401, { error: 'Нужен вход' });
+  if (!user) {
+    /* Прямая ссылка на бэкап без входа: отправить на экран входа, а не показывать JSON */
+    if (p === '/api/backup' && method === 'GET') {
+      res.writeHead(302, { Location: '/' }); return res.end();
+    }
+    return send(res, 401, { error: 'Нужен вход' });
+  }
 
   if (p === '/api/logout' && method === 'POST') {
     const token = cookies(req).crm_session;
