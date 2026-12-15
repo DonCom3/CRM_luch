@@ -507,7 +507,7 @@ box-shadow var(--anim-dur-long) ease,opacity var(--anim-dur) ease}
 .modal-back,.viewer-back{animation:backFade var(--anim-dur) ease}
 .modal,.viewer{animation:modalIn var(--anim-dur-long) var(--anim-ease)}
 .modal-back.no-enter,.modal-back.no-enter .modal{animation:none}
-.modal-back.closing,.viewer-back.closing{opacity:0;transition:opacity var(--anim-dur) ease}
+.modal-back.closing,.viewer-back.closing{opacity:0;pointer-events:none;transition:opacity var(--anim-dur) ease}
 .modal-back.closing .modal,.viewer-back.closing .viewer{
 opacity:0;transform:translateY(12px) scale(.97);
 transition:opacity var(--anim-dur) ease,transform var(--anim-dur) var(--anim-ease)}

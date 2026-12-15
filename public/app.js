@@ -219,8 +219,11 @@ async function initPushUI() {
     await navigator.serviceWorker.ready;
   } catch { box.innerHTML = ''; return; }
   const renderBtn = async () => {
-    if (!$('#push-ui')) return;
+    /* шапка перерисовывается при каждой смене вкладки: если этот box уже
+       заменён новым render(), не пишем в оторванный от DOM элемент */
+    if (!box.isConnected) return;
     const sub = await pushReg.pushManager.getSubscription().catch(() => null);
+    if (!box.isConnected) return;
     if (Notification.permission === 'denied') {
       box.innerHTML = '<button class="small" id="push-btn" title="Уведомления запрещены в настройках браузера">🔕 Уведомления запрещены</button>';
       $('#push-btn').onclick = () => alert('Уведомления для CRM запрещены в настройках браузера. Разрешите их для этого сайта в настройках браузера и обновите страницу.');
@@ -361,7 +364,13 @@ function closeModal() {
     $('#modal-root').innerHTML = ''; return;
   }
   back.classList.add('closing');
-  modalCloseTimer = setTimeout(() => { modalCloseTimer = null; $('#modal-root').innerHTML = ''; }, animDur());
+  /* Анимация закрытия не должна блокировать интерфейс: окно убирает
+     fallback-таймер, а не animationend. Таймер привязан к конкретному
+     элементу: если за это время открыли новое окно, старое его не снесёт. */
+  modalCloseTimer = setTimeout(() => {
+    modalCloseTimer = null;
+    if (back.isConnected) $('#modal-root').innerHTML = '';
+  }, animDur() + 60);
 }
 function stopChatPolling() { if (chatTimer) { clearInterval(chatTimer); chatTimer = null; } }
 const field = (label, inner) => `<div><label>${label}</label>${inner}</div>`;
@@ -739,7 +748,11 @@ function supplierForm(s = {}, backDealId = null) {
   </div><div class="err" id="sup-err"></div>
   <div style="display:flex;gap:10px;flex-wrap:wrap"><button class="primary" id="sup-save">Сохранить</button>
   <button id="sup-cancel">Отмена</button></div>`);
-  const back = () => backDealId ? dealCard(backDealId) : (tab = 'supply', render());
+  /* Из реестра снабжения «Отмена»/сохранение закрывают окно (раньше здесь
+     был только render() — окно оставалось висеть, закрывалось лишь кликом
+     по фону). Из карточки объекта возвращаемся в карточку. */
+  const back = () => backDealId ? dealCard(backDealId)
+    : (closeModal(), tab = 'supply', render());
   $('#sup-cancel').onclick = back;
   $('#sup-save').onclick = async () => {
     try {
@@ -2243,7 +2256,8 @@ function closeViewer(immediate = false) {
   const back = v.querySelector('.viewer-back');
   if (immediate || animMode === 'off' || !back || back.classList.contains('closing')) { v.remove(); return; }
   back.classList.add('closing');
-  setTimeout(() => v.remove(), animDur());
+  /* fallback-таймер вместо animationend: окно уберётся в любом случае */
+  setTimeout(() => v.remove(), animDur() + 60);
 }
 async function openViewer(f) {
   closeViewer(true);
@@ -2329,4 +2343,17 @@ async function openViewer(f) {
     fallback('Не удалось показать документ внутри CRM (' + e.message + '). Скачайте оригинал.');
   }
 }
-document.addEventListener('keydown', e => { if (e.key === 'Escape') closeViewer(); });
+/* Esc закрывает верхнее окно: сначала просмотрщик документа, затем
+   модалку, затем панель участников чата. Поиск в просмотрщике перехватывает
+   Esc раньше (stopPropagation), когда фокус в поле поиска. */
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  if ($('#viewer-root')) { closeViewer(); return; }
+  if ($('.modal-back')) { closeModal(); return; }
+  const panel = $('#chat-people');
+  if (panel && !panel.hidden) {
+    panel.hidden = true;
+    const btn = $('#chat-people-btn');
+    if (btn) btn.classList.remove('active');
+  }
+});
