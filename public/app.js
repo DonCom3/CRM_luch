@@ -105,6 +105,8 @@ function render() {
     tab = b.dataset.tab; render();
   });
   updateChatsBadge();
+  const activeTabBtn = document.querySelector('.tabs button.active');
+  if (activeTabBtn && window.innerWidth <= 760) activeTabBtn.scrollIntoView({ block: 'nearest', inline: 'center' });
   initPushUI();
   renderPresence();
   startHeartbeat();
@@ -406,17 +408,21 @@ async function dealCard(id) {
     </div>
     <aside class="deal-chat" data-pane="chat">
       <div class="chat-head">
-        <b>Чат объекта</b>
-        <span class="chat-participants" id="chat-participants"></span>
-        ${can_manage_participants ? '<button class="small" id="chat-add-participant">+ Подключить сотрудника</button>' : ''}
+        <div class="chats-dialog-title"><b>Чат объекта</b>
+          <div class="muted">${esc(d.title)}</div></div>
+        <span class="chat-avatars" id="chat-participants"></span>
+        <button class="icon-btn" id="chat-people-btn" title="Участники чата" aria-label="Участники чата">👥</button>
       </div>
-      <div class="chat-add" id="chat-add" style="display:none"></div>
+      <div class="chat-people" id="chat-people" hidden>
+        <div id="chat-people-list"></div>
+        <div class="chat-add" id="chat-add"></div>
+      </div>
       ${can_chat ? `<div class="chat-messages" id="chat-messages"><div class="muted">Загружаю переписку…</div></div>
       <div class="chat-input">
-        <label class="chat-attach" title="Прикрепить файл">📎<input type="file" id="chat-file" hidden
+        <label class="chat-attach" title="Прикрепить файл" aria-label="Прикрепить файл">📎<input type="file" id="chat-file" hidden
           accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png,.zip,.dwg,.txt,.html"></label>
-        <textarea id="chat-text" rows="1" maxlength="4000" placeholder="Сообщение… (Enter — отправить)"></textarea>
-        <button class="primary" id="chat-send">➤</button>
+        <textarea id="chat-text" rows="1" maxlength="4000" placeholder="Сообщение…"></textarea>
+        <button class="primary chat-send-btn" id="chat-send" title="Отправить" aria-label="Отправить">➤</button>
       </div>`
       : '<div class="muted" style="padding:14px">Вы не подключены к этому объекту. Попросите администратора или создателя сделки подключить вас кнопкой выше — тогда здесь появится чат команды по объекту.</div>'}
     </aside>
@@ -1420,27 +1426,37 @@ function openChatDialog(chat) {
   const deal = { id: chat.deal_id, title: chat.title, stage: chat.stage, created_by: chat.created_by };
   $('#chats-dialog').innerHTML = `
     <div class="chat-head">
-      <button class="small chats-back" id="chats-back">← Чаты</button>
+      <button class="icon-btn chats-back" id="chats-back" title="Назад к чатам" aria-label="Назад к чатам">‹</button>
       <div class="chats-dialog-title"><b>${esc(chat.title)}</b>
         <div class="muted">${esc(chat.client_name || 'без клиента')}${chat.service ? ' · ' + esc(chat.service) : ''} · ${STAGE_LABELS[chat.stage] || esc(chat.stage)}</div></div>
-      <button class="small" id="chats-open-deal">Открыть объект</button>
-      <span class="chat-participants" id="chat-participants"></span>
-      ${chat.can_manage_participants ? '<button class="small" id="chat-add-participant">+ Подключить сотрудника</button>' : ''}
+      <span class="chat-avatars" id="chat-participants"></span>
+      <button class="icon-btn" id="chat-people-btn" title="Участники чата" aria-label="Участники чата">👥</button>
+      <button class="small chats-open-btn" id="chats-open-deal" title="Открыть объект"><span class="hide-mobile">Открыть объект</span><span class="only-mobile" aria-hidden="true">↗</span></button>
     </div>
-    <div class="chat-add" id="chat-add" style="display:none"></div>
+    <div class="chat-people" id="chat-people" hidden>
+      <div id="chat-people-list"></div>
+      <div class="chat-add" id="chat-add"></div>
+    </div>
     <div class="chat-messages" id="chat-messages"><div class="muted">Загружаю переписку…</div></div>
     <div class="chat-input">
-      <label class="chat-attach" title="Прикрепить файл">📎<input type="file" id="chat-file" hidden
+      <label class="chat-attach" title="Прикрепить файл" aria-label="Прикрепить файл">📎<input type="file" id="chat-file" hidden
         accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png,.zip,.dwg,.txt,.html"></label>
-      <textarea id="chat-text" rows="1" maxlength="4000" placeholder="Сообщение… (Enter — отправить)"></textarea>
-      <button class="primary" id="chat-send">➤</button>
+      <textarea id="chat-text" rows="1" maxlength="4000" placeholder="Сообщение…"></textarea>
+      <button class="primary chat-send-btn" id="chat-send" title="Отправить" aria-label="Отправить">➤</button>
     </div>`;
   $('#chats-back').onclick = () => {
     stopChatPolling(); chatState = null; activeChatId = null;
     const l = $('.chats-layout'); if (l) l.classList.remove('has-active');
     refreshChatsList();
   };
-  $('#chats-open-deal').onclick = () => { dealTab = 'chat'; dealCard(chat.deal_id); };
+  $('#chats-open-deal').onclick = () => {
+    /* Убираем диалог из DOM: иначе его #chat-messages/#chat-participants
+       перехватывают рендер чата в карточке объекта (одинаковые id). */
+    stopChatPolling(); chatState = null; activeChatId = null;
+    const l = $('.chats-layout'); if (l) l.classList.remove('has-active');
+    $('#chats-dialog').innerHTML = '<div class="muted" style="padding:18px">Выберите чат слева</div>';
+    dealTab = 'chat'; dealCard(chat.deal_id);
+  };
   initChat(chat.deal_id, deal, chat.participants.map(login => ({ login })), true,
     chat.can_manage_participants);
 }
@@ -1489,13 +1505,27 @@ function chatNearBottom(box) {
   return box.scrollHeight - box.scrollTop - box.clientHeight < 90;
 }
 function renderParticipants(deal) {
-  const el = $('#chat-participants');
-  if (!el || !chatState) return;
+  if (!chatState) return;
   const people = [...new Set([deal.created_by, ...chatState.participants.map(x => x.login)].filter(Boolean))];
-  el.innerHTML = people.map(login =>
-    `<span class="participant" title="${esc(login)}${login === deal.created_by ? ' · создатель сделки' : ''}"><span class="avatar sm">${initials(login)}</span>${esc(login)}${chatState.canManage && login !== deal.created_by
-      ? `<button class="participant-x" data-participant-del="${esc(login)}" title="Отключить от объекта">×</button>` : ''}</span>`).join('');
-  el.querySelectorAll('[data-participant-del]').forEach(b => b.onclick = async () => {
+  /* В шапке — только стопка аватаров, логины живут в панели участников (👥):
+     чипы с логинами на телефоне сжимали название объекта до «М…». */
+  const el = $('#chat-participants');
+  if (el) {
+    const shown = people.slice(0, 4);
+    el.innerHTML = shown.map(login =>
+      `<span class="avatar sm" title="${esc(login)}${login === deal.created_by ? ' · создатель сделки' : ''}">${initials(login)}</span>`).join('')
+      + (people.length > shown.length ? `<span class="avatar sm more" title="${esc(people.join(', '))}">+${people.length - shown.length}</span>` : '');
+  }
+  const list = $('#chat-people-list');
+  if (!list) return;
+  list.innerHTML = `<div class="muted chat-people-head">Участники объекта (${people.length})</div>`
+    + people.map(login => `<div class="chat-person">
+      <span class="avatar sm">${initials(login)}</span>
+      <span class="chat-person-name">${esc(login)}${login === deal.created_by ? ' <span class="muted">· создатель</span>' : ''}${login === me.login ? ' <span class="muted">· вы</span>' : ''}</span>
+      ${chatState.canManage && login !== deal.created_by
+        ? `<button class="small danger" data-participant-del="${esc(login)}">Отключить</button>` : ''}
+    </div>`).join('');
+  list.querySelectorAll('[data-participant-del]').forEach(b => b.onclick = async () => {
     if (!confirm(`Отключить ${b.dataset.participantDel} от объекта? Чат и документы сделки станут ему недоступны.`)) return;
     try {
       const r = await api(`/api/deals/${chatState.dealId}/participants/${encodeURIComponent(b.dataset.participantDel)}`, { method: 'DELETE' });
@@ -1508,10 +1538,13 @@ function renderAddParticipant(deal) {
   if (!box || !chatState) return;
   const connected = new Set([deal.created_by, ...chatState.participants.map(x => x.login)]);
   const candidates = (S.users || []).filter(u => !connected.has(u.login));
+  if (!chatState.canManage) { box.innerHTML = ''; return; }
   box.innerHTML = candidates.length
-    ? `<div class="muted" style="margin-bottom:6px">Подключить к объекту:</div>` + candidates.map(u =>
-      `<button class="small" data-participant-add="${esc(u.login)}"><span class="avatar sm">${initials(u.login)}</span> ${esc(u.login)} · ${u.role === 'admin' ? 'администратор' : 'менеджер'}</button>`).join(' ')
-    : '<div class="muted">Все сотрудники уже подключены к объекту.</div>';
+    ? `<div class="muted chat-people-head">Подключить сотрудника</div>` + candidates.map(u =>
+      `<div class="chat-person"><span class="avatar sm">${initials(u.login)}</span>
+        <span class="chat-person-name">${esc(u.login)} <span class="muted">· ${u.role === 'admin' ? 'администратор' : 'менеджер'}</span></span>
+        <button class="small primary" data-participant-add="${esc(u.login)}">+ Подключить</button></div>`).join('')
+    : '<div class="muted chat-people-head">Все сотрудники уже подключены к объекту.</div>';
   box.querySelectorAll('[data-participant-add]').forEach(b => b.onclick = async () => {
     try {
       const r = await api(`/api/deals/${chatState.dealId}/participants`, { method: 'POST', body: { login: b.dataset.participantAdd } });
@@ -1589,10 +1622,11 @@ function initChat(dealId, deal, participants, canChat, canManage) {
   chatState = { dealId, lastId: 0, lastDate: '', participants, canManage };
   renderParticipants(deal);
   renderAddParticipant(deal);
-  const addBtn = $('#chat-add-participant');
-  if (addBtn) addBtn.onclick = () => {
-    const box = $('#chat-add');
-    box.style.display = box.style.display === 'none' ? 'block' : 'none';
+  const peopleBtn = $('#chat-people-btn');
+  if (peopleBtn) peopleBtn.onclick = () => {
+    const panel = $('#chat-people');
+    if (panel) panel.hidden = !panel.hidden;
+    peopleBtn.classList.toggle('active', panel && !panel.hidden);
   };
   if (!canChat) return;
   const send = async () => {

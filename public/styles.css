@@ -353,3 +353,94 @@ height:min(74vh,820px)}
   .viewer-img-wrap{padding:8px}
   .viewer-sheet{margin:8px;padding:12px}
 }
+
+/* ===== Мобильный UX: шапка чата одной строкой, ничего не уезжает за экран ===== */
+html,body{overflow-x:clip}
+.icon-btn{flex:0 0 auto;width:42px;height:42px;padding:0;border-radius:50%;
+display:inline-flex;align-items:center;justify-content:center;font-size:18px;line-height:1}
+.icon-btn.active{background:linear-gradient(135deg,#ffb03d,#ff5f2e);border:none}
+.only-mobile{display:none}
+.chat-head{flex-wrap:nowrap;gap:8px;padding:10px 12px}
+.chat-avatars{display:inline-flex;flex:0 0 auto;align-items:center}
+.chat-avatars .avatar.sm{width:28px;height:28px;font-size:11px;
+border:2px solid rgba(46,32,20,.9);margin-left:-8px}
+.chat-avatars .avatar.sm:first-child{margin-left:0}
+.chat-avatars .avatar.sm.more{background:rgba(255,235,214,.25)}
+.chats-open-btn{flex:0 0 auto;white-space:nowrap}
+.chat-people{border-bottom:1px solid rgba(255,225,195,.15);padding:10px 14px;
+background:rgba(30,20,12,.35);max-height:46%;overflow-y:auto}
+.chat-people-head{margin:4px 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.5px}
+.chat-person{display:flex;align-items:center;gap:9px;padding:7px 0;
+border-bottom:1px solid rgba(255,225,195,.09)}
+.chat-person:last-child{border-bottom:none}
+.chat-person-name{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px}
+.chat-person button{flex:0 0 auto;min-height:36px}
+.chat-add{padding:0;border-bottom:none}
+.chat-add button{margin:0}
+.chat-input{align-items:center}
+.chat-attach{flex:0 0 auto;width:44px;height:44px;padding:0;margin:0;
+display:inline-flex;align-items:center;justify-content:center;border-radius:50%}
+.chat-attach:active{background:rgba(255,235,214,.14)}
+.chat-input textarea{min-height:44px;padding:11px 14px;font-size:15px}
+.chat-send-btn{flex:0 0 auto;width:44px;height:44px;padding:0;border-radius:50%;font-size:17px}
+/* модалка карточки должна быть поверх полноэкранного диалога чатов, просмотрщик — поверх модалки */
+.modal-back{z-index:70}
+.viewer-back{z-index:80}
+/* списки и тулбары не шире экрана */
+.chats-layout>*{min-width:0}
+.chats-list{min-width:0}
+#chats-search{width:100%;min-width:0}
+.chat-item{min-width:0}
+.toolbar input,.toolbar select{min-width:0;max-width:100%}
+@media(max-width:760px){
+  .only-mobile{display:inline}
+  .hide-mobile{display:none}
+  .chat-head{padding:8px 10px;padding-top:calc(8px + env(safe-area-inset-top))}
+  .chats-dialog .chat-head{padding-top:calc(8px + env(safe-area-inset-top))}
+  .chats-back{font-size:26px;padding-bottom:3px}
+  .chats-dialog-title b{font-size:16px}
+  .chats-dialog-title .muted{font-size:12px}
+  .chats-open-btn{width:42px;height:42px;padding:0;border-radius:50%;font-size:17px}
+  .chat-input{padding:8px;padding-bottom:calc(8px + env(safe-area-inset-bottom))}
+  .chat-input textarea{font-size:16px} /* без авто-зума iOS */
+  .chat-row{max-width:92%}
+  /* тулбары: поиск и фильтры в пределах экрана, кнопки не ломаются на две строки */
+  .toolbar{gap:8px}
+  .toolbar>button{white-space:nowrap;min-height:42px}
+  .toolbar input{flex:1 1 160px}
+  .toolbar select{flex:1 1 140px}
+  #c-q{min-width:0!important}
+  /* карточка объекта */
+  .deal-tabs button{min-height:44px}
+  .modal-back{padding:8px}
+  .modal{padding:14px}
+  .modal h2{font-size:19px;word-break:break-word}
+  /* снабжение: позиции заявки в две строки вместо пяти колонок за экран */
+  .supply-item-row,.supply-item-row.offer{grid-template-columns:76px 64px minmax(0,1fr) 34px}
+  .supply-item-row>input:first-child,.supply-item-row.offer>input:first-child{grid-column:1/-1}
+  .supply-item-row.offer select{grid-column:1/-1}
+  .supply-budget{grid-template-columns:1fr 1fr}
+  /* аналитика: подписи баров не давят значения */
+  .j-bar-label{flex-basis:92px;font-size:12px}
+  .j-kpis{grid-template-columns:1fr 1fr}
+  .j-kpi-v{font-size:18px;word-break:break-word}
+  /* нижняя навигация: зоны нажатия и активная вкладка на виду */
+  .tabs button{min-width:54px;min-height:50px}
+  /* строки списков: кнопки удобны для пальца */
+  .row button.small{min-height:38px}
+  .list{padding:14px 12px}
+}
+@media(max-width:380px){
+  .chat-avatars .avatar.sm{width:25px;height:25px;margin-left:-7px}
+  .icon-btn,.chats-open-btn{width:40px;height:40px}
+  .stats{grid-template-columns:repeat(3,1fr)}
+  .stat .v{font-size:15px}
+}
+@media(max-width:760px){#file-input{font-size:13px;min-width:0;flex:1}}
+@media(max-width:380px){
+  .chats-dialog-title b{font-size:15px}
+  .chats-dialog-title .muted{font-size:11px}
+  .stat .v{font-size:14px;white-space:nowrap}
+}
+.chats-back{display:none}
+@media(max-width:760px){.chats-back{display:inline-flex}}
