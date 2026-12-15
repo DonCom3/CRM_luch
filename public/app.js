@@ -216,7 +216,23 @@ async function dealCard(id) {
     <h3 class="sec">Предписание МЧС</h3>
     <div>${d.prescription_deadline ? 'Срок: ' + d.prescription_deadline + (d.prescription_note ? ' · ' + esc(d.prescription_note) : '') : 'Нет предписания'}</div>
     ${d.stage === 'refusal' ? `<h3 class="sec">Причина отказа</h3><div>${esc(d.refusal_reason)}</div>` : ''}
-    <h3 class="sec">Документы</h3>
+    <h3 class="sec">Документы по стадиям</h3>
+    <div class="muted">КП на стадии расчёта, договор на согласовании, счёт на аванс, КС-2/КС-3 и исполнительная при сдаче — каждый файл к своей стадии. До 10 МБ: PDF, Word, Excel, фото, ZIP, DWG.</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0">
+      <select id="file-stage" style="width:auto">${S.meta.stages.map(s =>
+        `<option value="${s}" ${s === d.stage ? 'selected' : ''}>${STAGE_LABELS[s]}</option>`).join('')}</select>
+      <input type="file" id="file-input" style="flex:1;min-width:200px" multiple
+        accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png,.zip,.dwg,.txt">
+      <button class="primary" id="file-upload">Прикрепить</button></div>
+    ${S.meta.stages.map(s => {
+      const fs = (S.files || []).filter(f => f.deal_id === d.id && f.stage === s);
+      if (!fs.length) return '';
+      return `<div style="margin:8px 0"><b>${STAGE_LABELS[s]}</b>${fs.map(f => `
+        <div class="row"><span style="flex:1">📎 <a href="/api/files/${f.id}">${esc(f.filename)}</a>
+          <span class="muted">${Math.max(1, Math.round(f.size / 1024))} КБ · ${esc(f.uploaded_by)} · ${new Date(f.created_at).toLocaleDateString('ru-RU')}</span></span>
+          <button class="small danger" data-file-del="${f.id}">удалить</button></div>`).join('')}</div>`;
+    }).join('') || '<div class="muted">Файлов пока нет</div>'}
+    <h3 class="sec">Чек-лист документов</h3>
     ${S.meta.docs.map(k => `<label class="doc"><input type="checkbox" data-doc="${k}" ${d.docs[k]?'checked':''}> ${DOC_LABELS[k]}</label>`).join('')}
     <h3 class="sec">История</h3>
     <div style="display:flex;gap:8px;flex-wrap:wrap">
@@ -251,6 +267,31 @@ async function dealCard(id) {
   document.querySelectorAll('[data-doc]').forEach(cb => cb.onchange = async () => {
     await api(`/api/deals/${id}/docs`, { method:'PUT', body:{ doc_key:cb.dataset.doc, done:cb.checked } });
     S = await api('/api/state');
+  });
+
+  const uploadBtn = $('#file-upload');
+  if (uploadBtn) uploadBtn.onclick = async () => {
+    const input = $('#file-input');
+    if (!input.files.length) return alert('Выберите файл');
+    uploadBtn.disabled = true; uploadBtn.textContent = 'Загружаю…';
+    try {
+      for (const file of input.files) {
+        if (file.size > 10 * 1024 * 1024) throw new Error(`«${file.name}» больше 10 МБ`);
+        const data_base64 = await new Promise((resolve, reject) => {
+          const r = new FileReader();
+          r.onload = () => resolve(String(r.result).split(',')[1]);
+          r.onerror = reject; r.readAsDataURL(file);
+        });
+        await api(`/api/deals/${id}/files`, { method:'POST',
+          body:{ stage: $('#file-stage').value, filename: file.name, mime: file.type, data_base64 } });
+      }
+      S = await api('/api/state'); dealCard(id);
+    } catch (e) { alert(e.message); uploadBtn.disabled = false; uploadBtn.textContent = 'Прикрепить'; }
+  };
+  document.querySelectorAll('[data-file-del]').forEach(b => b.onclick = async () => {
+    if (!confirm('Удалить этот документ из сделки?')) return;
+    await api(`/api/files/${b.dataset.fileDel}`, { method:'DELETE' });
+    S = await api('/api/state'); dealCard(id);
   });
   $('#ev-add').onclick = async () => {
     try { await api(`/api/deals/${id}/events`, { method:'POST',

@@ -47,6 +47,11 @@ CREATE TABLE IF NOT EXISTS deal_docs(
   deal_id INTEGER NOT NULL REFERENCES deals(id), doc_key TEXT NOT NULL,
   done INTEGER NOT NULL DEFAULT 0, updated_by TEXT, updated_at TEXT,
   PRIMARY KEY(deal_id, doc_key));
+CREATE TABLE IF NOT EXISTS deal_files(
+  id INTEGER PRIMARY KEY, deal_id INTEGER NOT NULL REFERENCES deals(id),
+  stage TEXT NOT NULL DEFAULT 'new', filename TEXT NOT NULL, mime TEXT DEFAULT '',
+  size INTEGER NOT NULL DEFAULT 0, data BLOB NOT NULL,
+  uploaded_by TEXT, created_at TEXT, deleted_at TEXT);
 CREATE TABLE IF NOT EXISTS tasks(
   id INTEGER PRIMARY KEY, title TEXT NOT NULL, client_id INTEGER REFERENCES clients(id),
   deal_id INTEGER REFERENCES deals(id), due_date TEXT DEFAULT '',
@@ -122,10 +127,10 @@ function send(res, code, body, type = 'application/json; charset=utf-8') {
     'X-Frame-Options': 'DENY', 'Referrer-Policy': 'same-origin' });
   res.end(data);
 }
-function readBody(req) {
+function readBody(req, limit = 1e6) {
   return new Promise((resolve, reject) => {
     let size = 0; const chunks = [];
-    req.on('data', c => { size += c.length; if (size > 1e6) reject(new Error('too large')); chunks.push(c); });
+    req.on('data', c => { size += c.length; if (size > limit) reject(new Error('too large')); chunks.push(c); });
     req.on('end', () => {
       if (!chunks.length) return resolve({});
       try { resolve(JSON.parse(Buffer.concat(chunks).toString())); }
@@ -204,6 +209,7 @@ function state() {
     clients: db.prepare('SELECT * FROM clients WHERE deleted_at IS NULL ORDER BY name').all(),
     deals: db.prepare('SELECT * FROM deals WHERE deleted_at IS NULL ORDER BY updated_at DESC').all().map(dealRow),
     tasks: db.prepare('SELECT * FROM tasks WHERE deleted_at IS NULL ORDER BY done, due_date').all(),
+    files: db.prepare('SELECT id,deal_id,stage,filename,mime,size,uploaded_by,created_at FROM deal_files WHERE deleted_at IS NULL ORDER BY created_at').all(),
     meta: { stages: STAGES, services: SERVICES, sources: SOURCES, docs: DOCS },
   };
 }
@@ -474,6 +480,46 @@ async function api(req, res, url) {
     db.prepare('UPDATE deals SET to_done_month=?, updated_by=?, updated_at=? WHERE id=?').run(month, user.login, now(), id);
     audit(user.login, 'update', 'deal', id, `ТО за ${month} выполнено по объекту «${deal.title}»`);
     return send(res, 200, { ok: true, month });
+  }
+
+  /* файлы документов по стадиям сделки: КП, договор, счёт, КС-2/КС-3, исполнительная и т.д. */
+  m = p.match(/^\/api\/deals\/(\d+)\/files$/);
+  if (m && method === 'POST') {
+    const id = Number(m[1]);
+    const deal = db.prepare('SELECT * FROM deals WHERE id=? AND deleted_at IS NULL').get(id);
+    if (!deal) return send(res, 404, { error: 'Объект не найден' });
+    const b = await readBody(req, 16e6);
+    const stage = STAGES.includes(b.stage) ? b.stage : deal.stage;
+    const filename = str(b.filename, 200).replace(/[\\/]/g, '_');
+    if (!filename || !b.data_base64) return send(res, 400, { error: 'Не выбран файл' });
+    const ext = (filename.split('.').pop() || '').toLowerCase();
+    const allowed = ['pdf','doc','docx','xls','xlsx','jpg','jpeg','png','zip','dwg','txt'];
+    if (!allowed.includes(ext)) return send(res, 400, { error: 'Такой тип файла нельзя: разрешены PDF, Word, Excel, фото, ZIP, DWG' });
+    const data = Buffer.from(String(b.data_base64), 'base64');
+    if (!data.length) return send(res, 400, { error: 'Файл пустой' });
+    if (data.length > 10 * 1024 * 1024) return send(res, 400, { error: 'Файл больше 10 МБ' });
+    const r = db.prepare(`INSERT INTO deal_files(deal_id,stage,filename,mime,size,data,uploaded_by,created_at)
+      VALUES(?,?,?,?,?,?,?,?)`).run(id, stage, filename, str(b.mime, 100), data.length, data, user.login, now());
+    db.prepare('UPDATE deals SET updated_at=?, updated_by=? WHERE id=?').run(now(), user.login, id);
+    audit(user.login, 'create', 'deal_file', Number(r.lastInsertRowid),
+      `К объекту «${deal.title}» прикреплён документ «${filename}» (стадия ${stage})`);
+    return send(res, 201, { id: Number(r.lastInsertRowid) });
+  }
+  m = p.match(/^\/api\/files\/(\d+)$/);
+  if (m && method === 'GET') {
+    const f = db.prepare('SELECT * FROM deal_files WHERE id=? AND deleted_at IS NULL').get(Number(m[1]));
+    if (!f) return send(res, 404, { error: 'Файл не найден' });
+    res.writeHead(200, { 'Content-Type': f.mime || 'application/octet-stream',
+      'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(f.filename)}`,
+      'X-Content-Type-Options': 'nosniff' });
+    return res.end(f.data);
+  }
+  if (m && method === 'DELETE') {
+    const f = db.prepare('SELECT * FROM deal_files WHERE id=? AND deleted_at IS NULL').get(Number(m[1]));
+    if (!f) return send(res, 404, { error: 'Файл не найден' });
+    db.prepare('UPDATE deal_files SET deleted_at=? WHERE id=?').run(now(), f.id);
+    audit(user.login, 'delete', 'deal_file', f.id, `Удалён документ «${f.filename}»`);
+    return send(res, 200, { ok: true });
   }
 
   /* задачи */
