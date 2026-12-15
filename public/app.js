@@ -329,7 +329,15 @@ async function dealCard(id) {
     <div class="deal-layout" data-active="${dealTab}">
     <div class="deal-left">
     <section data-pane="object"><h2>${esc(d.title)} ${d.stalled ? '<span class="badge red">завис</span>' : ''}</h2>
-    <div class="muted">${esc(clientName(d.client_id))} · ${STAGE_LABELS[d.stage]} · ${esc(d.service)} · источник: ${esc(d.source || '—')}</div>
+    <div class="muted">${esc(clientName(d.client_id))} · ${STAGE_LABELS[d.stage]} · источник: ${esc(d.source || '—')}</div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px">
+      <span class="muted">Услуга:</span>
+      <select id="d-service" style="width:auto" title="Услугу можно изменить в любой момент">
+        ${d.service ? '' : '<option value="" selected>— не указана, выберите —</option>'}
+        ${S.meta.services.map(sv => `<option ${sv===d.service?'selected':''}>${esc(sv)}</option>`).join('')}
+      </select>
+      ${d.service ? '' : '<span class="badge red">услуга не указана</span>'}
+      <span class="muted">меняется в любой момент, смена запишется в историю</span></div>
     <div class="muted">${esc(d.address)}${d.area ? ' · ' + d.area + ' м²' : ''}</div>
     <h3 class="sec">Следующий шаг</h3>
     <div>${d.next_step ? esc(d.next_step) + (d.next_step_date ? ' · до ' + d.next_step_date : '') : '<span class="overdue">не задан</span>'}</div>
@@ -425,6 +433,13 @@ async function dealCard(id) {
   };
   $('#d-close').onclick = closeModal;
   $('#d-edit').onclick = () => dealForm(d);
+  $('#d-service').onchange = async e => {
+    if (!e.target.value) return;
+    try {
+      await api('/api/deals/' + id, { method:'PUT', body:{ service: e.target.value } });
+      S = await api('/api/state'); dealCard(id);
+    } catch (err) { alert(err.message); dealCard(id); }
+  };
   const nextBtn = $('#d-next');
   if (nextBtn) nextBtn.onclick = async () => {
     if (!confirm(`Создать отдельную сделку на ${nextSvc[1]} по этому объекту? Клиент, адрес и площадь подтянутся, останется указать сумму и предложить клиенту.`)) return;
@@ -491,12 +506,20 @@ function viewClients() {
     </div><div class="list glass">${list.map(c => `<div class="row">
       <div style="flex:1;min-width:220px"><b>${esc(c.name)}</b><div class="muted">${esc(c.contact)} ${esc(c.phone)} ${esc(c.email)}</div>
       ${c.note ? `<div class="muted">${esc(c.note)}</div>` : ''}</div>
+      <div>${[...new Set(S.deals.filter(d => d.client_id === c.id).map(d => d.service || ''))]
+        .map(sv => sv ? `<span class="badge">${esc(sv)}</span>` : '<span class="badge red">услуга не указана</span>').join('')}</div>
       <span class="muted">объектов: ${S.deals.filter(d => d.client_id === c.id).length}</span>
+      <button class="small primary" data-c-open="${c.id}">Открыть</button>
+      <button class="small" data-c-service="${c.id}">+ Услуга клиенту</button>
       <button class="small" data-c-edit="${c.id}">Изменить</button>
       <button class="small danger" data-c-del="${c.id}">Удалить</button></div>`).join('') || '<div class="muted">Клиентов нет</div>'}</div>`;
   $('#new-client').onclick = () => clientForm();
   $('#c-q').oninput = e => { clientQuery = e.target.value; const pos = e.target.selectionStart; viewClients();
     const i = $('#c-q'); i.focus(); i.setSelectionRange(pos, pos); };
+  document.querySelectorAll('[data-c-open]').forEach(b => b.onclick = () =>
+    clientCard(S.clients.find(c => c.id === Number(b.dataset.cOpen))));
+  document.querySelectorAll('[data-c-service]').forEach(b => b.onclick = () =>
+    dealForm({ client_id: Number(b.dataset.cService) }));
   document.querySelectorAll('[data-c-edit]').forEach(b => b.onclick = () =>
     clientForm(S.clients.find(c => c.id === Number(b.dataset.cEdit))));
   document.querySelectorAll('[data-c-del]').forEach(b => b.onclick = async () => {
@@ -504,6 +527,37 @@ function viewClients() {
     await api('/api/clients/' + b.dataset.cDel, { method:'DELETE' }); await load();
   });
 }
+
+/* Карточка клиента: все его объекты/услуги одновременно (одна сделка = одна услуга) */
+function clientCard(c) {
+  if (!c) return;
+  const deals = S.deals.filter(d => d.client_id === c.id);
+  const total = deals.filter(d => d.stage !== 'refusal').reduce((s, d) => s + (d.amount || 0), 0);
+  const debt = deals.reduce((s, d) => s + (d.debt || 0), 0);
+  modal(`<h2>${esc(c.name)}</h2>
+    <div class="muted">${esc(c.contact)} ${esc(c.phone)} ${esc(c.email)}</div>
+    ${c.note ? `<div class="muted">${esc(c.note)}</div>` : ''}
+    <h3 class="sec">Объекты и услуги клиента (${deals.length})</h3>
+    <div class="muted">У клиента может быть несколько услуг одновременно — каждая отдельной сделкой со своей стадией и документами. Сумма воронки: ${money(total)}${debt ? ` · долг: <span class="overdue">${money(debt)}</span>` : ''}</div>
+    <div style="margin-top:8px">${deals.map(d => `<div class="row" data-client-deal="${d.id}" style="cursor:pointer">
+      <div style="flex:1;min-width:200px"><b>${esc(d.title)}</b>
+        <div class="muted">${esc(d.address)}${d.next_step ? ' · ➜ ' + esc(d.next_step) : ''}</div></div>
+      ${d.service ? `<span class="badge">${esc(d.service)}</span>` : '<span class="badge red">услуга не указана</span>'}
+      <span class="badge">${STAGE_LABELS[d.stage]}</span>
+      <b>${money(d.amount)}</b>${d.debt ? `<span class="overdue">долг ${money(d.debt)}</span>` : ''}
+      ${d.unread ? `<span class="badge red">${d.unread} непрочит.</span>` : ''}
+    </div>`).join('') || '<div class="muted">Объектов пока нет</div>'}</div>
+    <div style="display:flex;gap:10px;margin-top:14px;flex-wrap:wrap">
+      <button class="primary" id="cc-add-service">+ Услуга клиенту</button>
+      <button id="cc-edit">Изменить клиента</button>
+      <button id="cc-close">Закрыть</button></div>`);
+  $('#cc-close').onclick = closeModal;
+  $('#cc-edit').onclick = () => clientForm(c);
+  $('#cc-add-service').onclick = () => dealForm({ client_id: c.id });
+  document.querySelectorAll('[data-client-deal]').forEach(el => el.onclick = () =>
+    dealCard(Number(el.dataset.clientDeal)));
+}
+
 function clientForm(c = {}) {
   modal(`<h2>${c.id ? 'Клиент' : 'Новый клиент'}</h2><div class="grid2">
     ${field('Название *', inp('c-name', c.name, 'text', 'maxlength="200"'))}

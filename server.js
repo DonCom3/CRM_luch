@@ -528,6 +528,9 @@ async function api(req, res, url) {
     const fields = ['title','stage','service','address','area','amount','contract_amount','advance','paid',
       'next_payment_date','source','refusal_reason','prescription_deadline','next_step','next_step_date','contract_date','contract_end_date'];
     audit(user.login, 'update', 'deal', id, `Объект «${cur.title}»: ` + (diffSummary(cur, d, fields) || 'без изменений полей'));
+    if (cur.service !== d.service)
+      db.prepare('INSERT INTO deal_events(deal_id,kind,text,created_by,created_at) VALUES(?,?,?,?,?)')
+        .run(id, 'comment', `Услуга изменена: ${cur.service || 'не указана'} → ${d.service}`, user.login, now());
     if (cur.stage !== d.stage)
       notifyDeal(cur, user.login, { title: cur.title,
         body: `Объект перешёл: ${STAGE_LABELS[cur.stage]} → ${STAGE_LABELS[d.stage]} · ${user.login}` });

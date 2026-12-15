@@ -239,6 +239,29 @@ async function e2e() {
     r = await req('KVV123', '/api/state');
     assert(r.data.deals.find(d => d.id === legacyId).service === 'Монтаж', 'услуга записалась в сделку');
 
+    /* смена услуги в любой момент + запись в историю */
+    r = await req('KVV123', `/api/deals/${legacyId}`, { method: 'PUT', body: { service: 'Расчёт рисков и категорий' } });
+    assert(r.status === 200, 'услугу можно сменить в любой момент');
+    r = await req('KVV123', `/api/deals/${legacyId}`);
+    assert(r.data.deal.service === 'Расчёт рисков и категорий' &&
+      r.data.events.some(e => e.text.includes('Услуга изменена: Монтаж → Расчёт рисков и категорий')),
+      'смена услуги видна в истории сделки');
+    r = await req('KVV123', '/api/audit');
+    assert(r.data.rows.some(x => x.summary.includes('service:')), 'смена услуги есть в аудите');
+    /* вторая услуга тому же клиенту — отдельная сделка, обе живут одновременно */
+    r = await req('KVV123', '/api/deals', { method: 'POST',
+      body: { title: 'Мезонин — проектирование', client_id: clientId, stage: 'new', service: 'Проектирование' } });
+    assert(r.status === 201, 'вторая услуга клиенту создана отдельной сделкой');
+    const secondId = r.data.id;
+    r = await req('KVV123', '/api/deals', { method: 'POST',
+      body: { title: 'Мезонин — расчёт рисков', client_id: clientId, stage: 'contract', service: 'Расчёт рисков и категорий' } });
+    assert(r.status === 201, 'третья услуга тому же клиенту создана');
+    r = await req('KVV123', '/api/state');
+    const clientDeals = r.data.deals.filter(d => d.client_id === clientId);
+    const services = clientDeals.map(d => d.service);
+    assert(services.includes('Проектирование') && services.includes('Расчёт рисков и категорий') &&
+      services.includes('Монтаж'), 'у клиента несколько услуг одновременно, каждая своя сделка');
+
     console.log('\nPUSH TEST PASSED');
   } finally {
     srv.kill();
