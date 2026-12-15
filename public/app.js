@@ -410,7 +410,9 @@ function showTempPassword(login, tmp) {
 
 async function viewUsers() {
   const { users } = await api('/api/users');
-  $('#view').innerHTML = `<div class="toolbar"><button class="primary" id="new-user">+ Новый пользователь</button></div>
+  $('#view').innerHTML = `<div class="toolbar"><button class="primary" id="new-user">+ Новый пользователь</button>
+      <a href="/api/backup" download><button>Скачать резервную копию базы</button></a>
+      <span class="muted">файл базы для переноса CRM на другой сервер</span></div>
     <div class="list glass"><table><tr><th>Логин</th><th>Роль</th><th>Статус</th><th>Создан</th><th></th></tr>
     ${users.map(u => `<tr><td><b>${esc(u.login)}</b></td>
       <td>${u.role === 'admin' ? 'администратор' : 'менеджер'}</td>

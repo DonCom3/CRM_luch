@@ -323,6 +323,22 @@ async function api(req, res, url) {
 
   if (p === '/api/state' && method === 'GET') return send(res, 200, state());
 
+  /* Резервная копия базы — только admin. Файл можно развернуть на любом сервере:
+     положить как crm.db в DATA_DIR нового экземпляра CRM. */
+  if (p === '/api/backup' && method === 'GET') {
+    if (user.role !== 'admin') return send(res, 403, { error: 'Только для администратора' });
+    const tmp = path.join(DATA_DIR, 'backup-download.db');
+    try { fs.rmSync(tmp, { force: true }); } catch {}
+    db.exec(`VACUUM INTO '${tmp.replace(/'/g, "''")}'`);
+    const data = fs.readFileSync(tmp);
+    try { fs.rmSync(tmp, { force: true }); } catch {}
+    audit(user.login, 'update', 'backup', null, 'Скачана резервная копия базы CRM');
+    res.writeHead(200, { 'Content-Type': 'application/octet-stream',
+      'Content-Disposition': `attachment; filename="crm-backup-${today()}.db"`,
+      'Content-Length': data.length });
+    return res.end(data);
+  }
+
   /* клиенты */
   if (p === '/api/clients' && method === 'POST') {
     const b = await readBody(req);
