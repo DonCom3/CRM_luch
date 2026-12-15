@@ -64,6 +64,8 @@ function render() {
       <div><h1>CRM · ЛучСтрой Групп</h1><div class="sub">Пожарная безопасность · Москва</div></div>
       <div class="spacer"></div>
       <span class="user-chip"><span class="avatar">${esc(me.login.slice(0,2).toUpperCase())}</span>${esc(me.login)} · ${me.role === 'admin' ? 'администратор' : 'менеджер'}</span>
+      <span id="presence-ui"></span>
+      <span id="push-ui"></span>
       <button class="small" id="logout">Выйти</button>
     </header>
     <div class="quick-actions">
@@ -97,7 +99,123 @@ function render() {
   const banner = $('#alert-banner');
   if (banner) banner.onclick = () => { tab = 'analytics'; render(); };
   document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { tab = b.dataset.tab; render(); });
+  initPushUI();
+  renderPresence();
+  startHeartbeat();
   ({ funnel: viewFunnel, clients: viewClients, tasks: viewTasks, analytics: viewAnalytics, journal: viewJournal, users: viewUsers })[tab]();
+}
+
+
+/* ---------- веб-пуш уведомления ---------- */
+const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const isIOS = () => /iP(hone|ad|od)/.test(navigator.userAgent) ||
+  (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const isStandalone = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+function urlB64ToUint8(b64) {
+  const pad = '='.repeat((4 - b64.length % 4) % 4);
+  const raw = atob((b64 + pad).replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from([...raw].map(c => c.charCodeAt(0)));
+}
+let pushReg = null;
+async function initPushUI() {
+  const box = $('#push-ui');
+  if (!box) return;
+  if (!pushSupported()) {
+    box.innerHTML = '<button class="small" id="push-btn">🔔 Уведомления</button>';
+    $('#push-btn').onclick = () => alert(isIOS() && !isStandalone()
+      ? 'На iPhone пуш-уведомления работают, только если CRM добавлена на экран «Домой».\n\nНажмите «Поделиться» → «На экран „Домой"», откройте CRM с ярлыка «Луч CRM» и включите уведомления там.'
+      : 'Этот браузер не поддерживает пуш-уведомления. Откройте CRM в Chrome, Edge, Firefox или Safari на компьютере/Android.');
+    return;
+  }
+  try {
+    pushReg = await navigator.serviceWorker.register('/sw.js');
+    await navigator.serviceWorker.ready;
+  } catch { box.innerHTML = ''; return; }
+  const renderBtn = async () => {
+    if (!$('#push-ui')) return;
+    const sub = await pushReg.pushManager.getSubscription().catch(() => null);
+    if (Notification.permission === 'denied') {
+      box.innerHTML = '<button class="small" id="push-btn" title="Уведомления запрещены в настройках браузера">🔕 Уведомления запрещены</button>';
+      $('#push-btn').onclick = () => alert('Уведомления для CRM запрещены в настройках браузера. Разрешите их для этого сайта в настройках браузера и обновите страницу.');
+      return;
+    }
+    if (sub) {
+      /* подписка есть в браузере — синхронизируем с сервером (вдруг база новая) */
+      api('/api/push/subscribe', { method: 'POST', body: { subscription: sub.toJSON() } }).catch(() => {});
+      box.innerHTML = `<button class="small" id="push-btn" title="Нажмите, чтобы отключить на этом устройстве">🔔 Уведомления включены</button>
+        <button class="small" id="push-test" title="Отправить тестовое уведомление себе">Тест</button>`;
+      $('#push-test').onclick = async () => {
+        try {
+          const r = await api('/api/push/test', { method: 'POST' });
+          alert(r.sent ? 'Тестовый пуш отправлен, должен прийти сейчас.'
+            : 'Пуш не отправился: подписок на сервере ' + r.subscriptions + ', ошибок ' + r.failed + '. Попробуйте отключить и включить уведомления заново.');
+        } catch (e) { alert(e.message); }
+      };
+      $('#push-btn').onclick = async () => {
+        if (!confirm('Отключить пуш-уведомления на этом устройстве?')) return;
+        try {
+          await api('/api/push/unsubscribe', { method: 'POST', body: { endpoint: sub.endpoint } });
+          await sub.unsubscribe();
+        } catch (e) { alert(e.message); }
+        renderBtn();
+      };
+    } else {
+      box.innerHTML = '<button class="small" id="push-btn">🔔 Включить уведомления</button>';
+      $('#push-btn').onclick = async () => {
+        try {
+          const perm = await Notification.requestPermission();
+          if (perm !== 'granted') { renderBtn(); return; }
+          const { public_key } = await api('/api/push/public-key');
+          const newSub = await pushReg.pushManager.subscribe(
+            { userVisibleOnly: true, applicationServerKey: urlB64ToUint8(public_key) });
+          await api('/api/push/subscribe', { method: 'POST', body: { subscription: newSub.toJSON() } });
+          renderBtn();
+          api('/api/push/test', { method: 'POST' }).catch(() => {});
+        } catch (e) {
+          alert('Не получилось включить уведомления: ' + e.message +
+            (isIOS() ? '\n\nНа iPhone откройте CRM с ярлыка «Луч CRM» на экране «Домой».' : ''));
+          renderBtn();
+        }
+      };
+    }
+  };
+  renderBtn();
+}
+
+
+/* ---------- presence: кто онлайн (видит только admin) ---------- */
+function lastSeenText(iso) {
+  if (!iso) return 'ещё не входил(а)';
+  const mins = Math.floor((Date.now() - new Date(iso).getTime()) / 60000);
+  if (mins < 1) return 'только что';
+  if (mins < 60) return `был(а) ${mins} мин назад`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `был(а) ${hours} ч назад`;
+  return 'был(а) ' + new Date(iso).toLocaleDateString('ru-RU');
+}
+function renderPresence() {
+  const box = $('#presence-ui');
+  if (!box || !S || !S.presence) { if (box) box.innerHTML = ''; return; }
+  const online = S.presence.filter(u => u.online);
+  box.innerHTML = `<button class="small" id="presence-btn" title="${esc(online.map(u => u.login).join(', ') || 'никого онлайн')}">
+    <span class="online-dot ${online.length ? 'on' : ''}"></span>${online.length} онлайн</button>`;
+  $('#presence-btn').onclick = () => alert('Сейчас в CRM:\n' + S.presence.map(u =>
+    `${u.online ? '🟢' : '⚪'} ${u.login}${u.disabled ? ' (отключён)' : u.online ? ' — онлайн' : ' — ' + lastSeenText(u.last_seen_at)}`).join('\n'));
+}
+let heartbeatTimer = null;
+async function heartbeat() {
+  if (!me || me.must_change) return;
+  try {
+    const r = await api('/api/presence', { method: 'POST' });
+    if (r.presence && S) { S.presence = r.presence; renderPresence(); }
+  } catch {}
+}
+function startHeartbeat() {
+  if (heartbeatTimer) return;
+  heartbeat();
+  heartbeatTimer = setInterval(heartbeat, 30000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) heartbeat(); });
+  window.addEventListener('focus', heartbeat);
 }
 
 function viewFunnel() {
@@ -621,11 +739,14 @@ async function viewUsers() {
   $('#view').innerHTML = `<div class="toolbar"><button class="primary" id="new-user">+ Новый пользователь</button>
       <a href="/api/backup" download><button>Скачать резервную копию базы</button></a>
       <span class="muted">файл базы для переноса CRM на другой сервер</span></div>
-    <div class="list glass"><table><tr><th>Логин</th><th>Роль</th><th>Статус</th><th>Создан</th><th></th></tr>
+    <div class="list glass"><table><tr><th>Логин</th><th>Роль</th><th>Статус</th><th>Онлайн</th><th>Создан</th><th></th></tr>
     ${users.map(u => `<tr><td><b>${esc(u.login)}</b></td>
       <td>${u.role === 'admin' ? 'администратор' : 'менеджер'}</td>
       <td>${u.disabled ? '<span class="badge red">отключён</span>' : '<span class="badge gold">активен</span>'}
         ${u.must_change && !u.disabled ? '<span class="muted">ждёт смены пароля</span>' : ''}</td>
+      <td>${u.disabled ? '<span class="muted">—</span>'
+        : u.online ? '<span class="online-dot on"></span>онлайн'
+        : `<span class="online-dot"></span><span class="muted">${lastSeenText(u.last_seen_at)}</span>`}</td>
       <td>${new Date(u.created_at).toLocaleDateString('ru-RU')}</td>
       <td style="white-space:nowrap">
         <button class="small" data-u-reset="${u.id}">Сбросить пароль</button>

@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
+const { createPush, recipients } = require('./push');
 
 const PORT = Number(process.env.PORT || 3000);
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
@@ -76,11 +77,18 @@ CREATE TABLE IF NOT EXISTS audit_log(
 /* Миграция для баз, созданных до появления отключения пользователей */
 if (!db.prepare("SELECT name FROM pragma_table_info('users') WHERE name='disabled'").get())
   db.exec('ALTER TABLE users ADD COLUMN disabled INTEGER NOT NULL DEFAULT 0');
+if (!db.prepare("SELECT name FROM pragma_table_info('users') WHERE name='last_seen_at'").get())
+  db.exec('ALTER TABLE users ADD COLUMN last_seen_at TEXT');
 for (const col of ['contract_date','contract_end_date','to_done_month'])
   if (!db.prepare(`SELECT name FROM pragma_table_info('deals') WHERE name='${col}'`).get())
     db.exec(`ALTER TABLE deals ADD COLUMN ${col} TEXT DEFAULT ''`);
 
 const STAGES = ['new','survey','proposal','contract','work','done','refusal'];
+const STAGE_LABELS = { new:'Новая заявка', survey:'Обследование', proposal:'КП и смета',
+  contract:'Договор', work:'Работы', done:'Сдан в МЧС', refusal:'Отказ' };
+/* Веб-пуши: VAPID-ключи генерируются один раз и живут в БД (settings),
+   подписки не умирают при рестарте/деплое. */
+const push = createPush(db);
 const SERVICES = ['Проектирование','Монтаж','ТО','Аудит','Расчёт рисков и категорий','СОУЭ','Документация для МЧС'];
 /* Монтаж и ТО — разные услуги: старые записи «Монтаж и ТО» считаем монтажом, ТО заводится отдельной сделкой */
 db.exec("UPDATE deals SET service='Монтаж' WHERE service='Монтаж и ТО'");
@@ -235,6 +243,22 @@ function unreadFor(user, dealId) {
   return db.prepare(`SELECT COUNT(*) AS n FROM deal_messages
     WHERE deal_id=? AND deleted_at IS NULL AND id>? AND login<>?`).get(dealId, last, user.login).n;
 }
+/* ---------- пуш-уведомления: получатели событий ---------- */
+const adminLogins = () => db.prepare("SELECT login FROM users WHERE role='admin' AND disabled=0").all().map(x => x.login);
+/* Сообщение/стадия по сделке: участники + создатель + admin, кроме автора */
+function notifyDeal(deal, actorLogin, payload) {
+  const to = recipients({ participants: participantsOf(deal.id).map(x => x.login),
+    creator: deal.created_by, admins: adminLogins() }, actorLogin);
+  if (to.length) push.notifyAsync(to, { url: `/?deal=${deal.id}`, tag: `deal-${deal.id}`, ...payload });
+}
+/* Онлайн: heartbeat за последние 90 секунд. Чужие статусы видит только admin. */
+const ONLINE_WINDOW_MS = 90 * 1000;
+const isOnline = lastSeen => !!lastSeen && (Date.now() - new Date(lastSeen).getTime()) < ONLINE_WINDOW_MS;
+function presenceList() {
+  return db.prepare('SELECT login, role, disabled, last_seen_at FROM users ORDER BY id').all()
+    .map(u => ({ login: u.login, role: u.role, disabled: !!u.disabled,
+      last_seen_at: u.last_seen_at || null, online: !u.disabled && isOnline(u.last_seen_at) }));
+}
 function state(user) {
   return {
     clients: db.prepare('SELECT * FROM clients WHERE deleted_at IS NULL ORDER BY name').all(),
@@ -245,6 +269,7 @@ function state(user) {
     tasks: db.prepare('SELECT * FROM tasks WHERE deleted_at IS NULL ORDER BY done, due_date').all(),
     files: db.prepare('SELECT id,deal_id,stage,filename,mime,size,uploaded_by,created_at FROM deal_files WHERE deleted_at IS NULL ORDER BY created_at').all(),
     users: db.prepare('SELECT login, role FROM users WHERE disabled=0 ORDER BY id').all(),
+    ...(user.role === 'admin' ? { presence: presenceList() } : {}),
     meta: { stages: STAGES, services: SERVICES, sources: SOURCES, docs: DOCS },
   };
 }
@@ -311,6 +336,8 @@ async function api(req, res, url) {
   const p = url.pathname;
   const method = req.method;
   if (p === '/api/health') return send(res, 200, { ok: true });
+  if (p === '/api/push/public-key' && method === 'GET')
+    return send(res, 200, { public_key: push.publicKey });
 
   if (p === '/api/login' && method === 'POST') {
     const b = await readBody(req);
@@ -328,6 +355,7 @@ async function api(req, res, url) {
     db.prepare('INSERT INTO sessions(token_hash,user_id,expires_at) VALUES(?,?,?)')
       .run(crypto.createHash('sha256').update(token).digest('hex'), user.id, Date.now() + SESSION_DAYS*86400*1000);
     setSessionCookie(res, token);
+    db.prepare('UPDATE users SET last_seen_at=? WHERE id=?').run(now(), user.id);
     audit(user.login, 'login', 'auth', user.id, 'Вход в CRM');
     return send(res, 200, { login: user.login, role: user.role, must_change: !!user.must_change });
   }
@@ -370,6 +398,30 @@ async function api(req, res, url) {
 
   if (p === '/api/state' && method === 'GET') return send(res, 200, state(user));
 
+  /* веб-пуш подписки текущего пользователя */
+  if (p === '/api/push/subscribe' && method === 'POST') {
+    const b = await readBody(req);
+    const r = push.subscribe(user.login, b.subscription || b, req.headers['user-agent']);
+    if (r.error) return send(res, 400, { error: r.error });
+    audit(user.login, 'create', 'push_subscription', null, 'Включены пуш-уведомления на устройстве');
+    return send(res, 201, { ok: true });
+  }
+  if (p === '/api/push/unsubscribe' && method === 'POST') {
+    const b = await readBody(req);
+    const r = push.unsubscribe(user.login, b.endpoint);
+    if (r.removed) audit(user.login, 'delete', 'push_subscription', null, 'Отключены пуш-уведомления на устройстве');
+    return send(res, 200, r);
+  }
+  if (p === '/api/presence' && method === 'POST') {
+    db.prepare('UPDATE users SET last_seen_at=? WHERE id=?').run(now(), user.id);
+    return send(res, 200, { ok: true, ...(user.role === 'admin' ? { presence: presenceList() } : {}) });
+  }
+  if (p === '/api/push/test' && method === 'POST') {
+    const r = await push.notify([user.login], { title: 'Луч CRM',
+      body: 'Тестовое уведомление: пуши работают ✓', url: '/', tag: 'push-test' });
+    return send(res, 200, { ok: true, ...r });
+  }
+
   /* Резервная копия базы — только admin. Файл можно развернуть на любом сервере:
      положить как crm.db в DATA_DIR нового экземпляра CRM. */
   if (p === '/api/backup' && method === 'GET') {
@@ -396,6 +448,8 @@ async function api(req, res, url) {
       VALUES(?,?,?,?,?,?,?,?,?)`).run(c.name, c.contact || '', c.phone || '', c.email || '', c.note || '',
       user.login, user.login, now(), now());
     audit(user.login, 'create', 'client', Number(r.lastInsertRowid), `Создан клиент «${c.name}»`);
+    push.notifyAsync(recipients({ admins: adminLogins() }, user.login),
+      { title: 'Новый клиент', body: `«${c.name}» · добавил ${user.login}`, url: '/', tag: 'new-client' });
     return send(res, 201, { id: Number(r.lastInsertRowid) });
   }
   let m = p.match(/^\/api\/clients\/(\d+)$/);
@@ -434,6 +488,9 @@ async function api(req, res, url) {
       d.prescription_note || '', d.next_step || '', d.next_step_date || '', d.contract_date || '', d.contract_end_date || '', user.login, user.login, now(), now());
     const id = Number(r.lastInsertRowid);
     audit(user.login, 'create', 'deal', id, `Создан объект «${d.title}»`);
+    const client = d.client_id ? db.prepare('SELECT name FROM clients WHERE id=?').get(d.client_id) : null;
+    notifyDeal({ id, title: d.title, created_by: user.login }, user.login,
+      { title: 'Новый объект', body: `«${d.title}»${client ? ' · ' + client.name : ''} · ${STAGE_LABELS[d.stage]} · добавил ${user.login}` });
     return send(res, 201, { id });
   }
   m = p.match(/^\/api\/deals\/(\d+)$/);
@@ -467,6 +524,9 @@ async function api(req, res, url) {
     const fields = ['title','stage','service','address','area','amount','contract_amount','advance','paid',
       'next_payment_date','source','refusal_reason','prescription_deadline','next_step','next_step_date','contract_date','contract_end_date'];
     audit(user.login, 'update', 'deal', id, `Объект «${cur.title}»: ` + (diffSummary(cur, d, fields) || 'без изменений полей'));
+    if (cur.stage !== d.stage)
+      notifyDeal(cur, user.login, { title: cur.title,
+        body: `Объект перешёл: ${STAGE_LABELS[cur.stage]} → ${STAGE_LABELS[d.stage]} · ${user.login}` });
     return send(res, 200, { ok: true });
   }
   m = p.match(/^\/api\/deals\/(\d+)\/events$/);
@@ -603,6 +663,9 @@ async function api(req, res, url) {
     audit(user.login, 'create', 'deal_file', Number(r.lastInsertRowid),
       `К объекту «${deal.title}» прикреплено КП из генератора «${filename}», итого ${moneyTxt}` +
       (smartUrl ? ', умная ссылка сохранена в истории' : ''));
+    if (stage !== deal.stage)
+      notifyDeal(deal, user.login, { title: deal.title,
+        body: `Объект перешёл: ${STAGE_LABELS[deal.stage]} → ${STAGE_LABELS[stage]} · сделано КП из сметы` });
     return send(res, 201, { id: Number(r.lastInsertRowid), amount: total || deal.amount, stage });
   }
 
@@ -655,6 +718,8 @@ async function api(req, res, url) {
     audit(user.login, 'create', 'deal_message', msgId,
       `Сообщение в чате объекта «${deal.title}»` + (fileName ? ` с файлом «${fileName}»` : '') +
       (text ? `: ${text.slice(0, 120)}` : ''));
+    notifyDeal(deal, user.login, { title: deal.title,
+      body: `${user.login}: ${text ? text.slice(0, 140) : `прикрепил файл «${fileName}»`}` });
     return send(res, 201, { id: msgId, file_id: fileId });
   }
   m = p.match(/^\/api\/deals\/(\d+)\/participants$/);
@@ -763,7 +828,8 @@ async function api(req, res, url) {
     if (user.role !== 'admin') return send(res, 403, { error: 'Только для администратора' });
     if (p === '/api/users' && method === 'GET') {
       return send(res, 200, { users: db.prepare(
-        'SELECT id,login,role,must_change,disabled,created_at FROM users ORDER BY id').all() });
+        'SELECT id,login,role,must_change,disabled,created_at,last_seen_at FROM users ORDER BY id').all()
+        .map(u => ({ ...u, online: !u.disabled && isOnline(u.last_seen_at) })) });
     }
     if (p === '/api/users' && method === 'POST') {
       const b = await readBody(req);

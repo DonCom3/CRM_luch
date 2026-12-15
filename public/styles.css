@@ -202,3 +202,11 @@ background:rgba(46,32,20,.96);overflow:hidden}
   .viewer-back{padding:0}.viewer{height:100dvh;border-radius:0}
   .viewer-doc{margin:8px;padding:20px 16px}
 }
+
+/* Пуш-уведомления в шапке */
+#push-ui{display:inline-flex;gap:6px;align-items:center}
+@media(max-width:760px){#push-ui button{padding:6px 10px;font-size:12px}}
+.online-dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#8a7a68;margin-right:6px;vertical-align:middle}
+.online-dot.on{background:#3ddc97;box-shadow:0 0 8px rgba(61,220,151,.8)}
+#presence-ui{display:inline-flex}
+@media(max-width:760px){#presence-ui button{padding:6px 10px;font-size:12px}}
