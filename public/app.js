@@ -11,6 +11,67 @@ let me = null, S = null, tab = 'funnel', filterService = '', onlyStalled = false
 let chatTimer = null, dealTab = 'object';
 let chatsData = [], chatsQuery = '', activeChatId = null, chatsTimer = null;
 
+/* ---------- анимации «световой след»: Быстро / Спокойно / Выключено ---------- */
+const ANIM_KEY = 'luch-anim-mode';
+let animMode = (() => {
+  try {
+    const saved = localStorage.getItem(ANIM_KEY);
+    if (['fast', 'calm', 'off'].includes(saved)) return saved;
+  } catch {}
+  /* системное «уменьшить движение» уважаем, пока пользователь явно не выбрал другое */
+  return window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'off' : 'calm';
+})();
+function applyAnimMode(mode, save = true) {
+  animMode = mode;
+  document.documentElement.dataset.anim = mode;
+  if (save) { try { localStorage.setItem(ANIM_KEY, mode); } catch {} }
+  document.querySelectorAll('[data-anim-mode]').forEach(b =>
+    b.classList.toggle('active', b.dataset.animMode === mode));
+}
+applyAnimMode(animMode, false);
+const animDur = () => animMode === 'fast' ? 210 : animMode === 'calm' ? 400 : 0;
+function animSwitchHtml() {
+  const btn = (mode, icon, label, title) =>
+    `<button data-anim-mode="${mode}" class="${animMode === mode ? 'active' : ''}" title="${title}" aria-label="${title}">${icon}<span class="anim-label"> ${label}</span></button>`;
+  return `<span class="anim-switch" role="group" aria-label="Скорость анимаций">${
+    btn('fast', '⚡', 'Быстро', 'Анимации: быстро') +
+    btn('calm', '🌿', 'Спокойно', 'Анимации: спокойно') +
+    btn('off', '⏸', 'Выкл', 'Анимации выключены')}</span>`;
+}
+function bindAnimSwitch() {
+  document.querySelectorAll('[data-anim-mode]').forEach(b =>
+    b.onclick = () => applyAnimMode(b.dataset.animMode));
+}
+/* Докрутка изменившихся цифр KPI: только при реальном изменении значения,
+   не при каждой перерисовке. Элементы помечены data-anim-key/-num/-fmt. */
+const animPrevNums = {};
+function animateNumbers(scope) {
+  if (!scope) return;
+  scope.querySelectorAll('[data-anim-key]').forEach(el => {
+    const key = el.dataset.animKey;
+    const val = Number(el.dataset.animNum) || 0;
+    const fmt = el.dataset.animFmt === 'money' ? money : n => String(Math.round(n));
+    const prev = animPrevNums[key];
+    animPrevNums[key] = val;
+    if (prev === undefined || prev === val || animMode === 'off') { el.textContent = fmt(val); return; }
+    const dur = animMode === 'fast' ? 450 : 750;
+    const token = (Number(el.dataset.animToken) || 0) + 1;
+    el.dataset.animToken = token;
+    el.classList.add('num-changed');
+    const t0 = performance.now();
+    const step = now => {
+      if (Number(el.dataset.animToken) !== token || !el.isConnected) return;
+      const p = Math.min(1, (now - t0) / dur);
+      const eased = 1 - Math.pow(1 - p, 3);
+      el.textContent = fmt(prev + (val - prev) * eased);
+      if (p < 1) requestAnimationFrame(step);
+      else { el.textContent = fmt(val); setTimeout(() => el.classList.remove('num-changed'), 250); }
+    };
+    requestAnimationFrame(step);
+  });
+}
+let renderedTab = null, prevAlertSig = null, prevSignalSig = null, glowDealId = null;
+
 async function api(path, opts = {}) {
   const r = await fetch(path, { method: opts.method || 'GET',
     headers: { 'Content-Type':'application/json', 'X-Requested-With':'fetch' },
@@ -60,12 +121,16 @@ function render() {
   const alerts = S.deals.filter(d => d.deadline_alert || d.to_pending);
   const supplyAlerts = S.supply_signals || [];
   const toPending = S.deals.filter(d => d.to_pending).length;
+  const alertSig = alerts.map(d => d.id + ':' + (d.deadline_alert || '') + (d.to_pending ? ':to' : '')).join(',')
+    + '|' + supplyAlerts.map(x => x.text).join(',');
+  const tabChanged = renderedTab !== null && renderedTab !== tab;
   $('#app').innerHTML = `<div class="wrap">
     <header class="top glass">
       <div class="logo-box"><img src="${LOGO}" alt="Луч Строй Групп"></div>
       <div><h1>CRM · ЛучСтрой Групп</h1><div class="sub">Пожарная безопасность · Москва</div></div>
       <div class="spacer"></div>
       <span class="user-chip"><span class="avatar">${esc(me.login.slice(0,2).toUpperCase())}</span>${esc(me.login)} · ${me.role === 'admin' ? 'администратор' : 'менеджер'}</span>
+      ${animSwitchHtml()}
       <span id="presence-ui"></span>
       <span id="push-ui"></span>
       <button class="small" id="logout">Выйти</button>
@@ -78,14 +143,14 @@ function render() {
       ${me.role === 'admin' ? '<a href="/api/backup" download style="flex:1;min-width:130px;text-decoration:none"><button class="primary" style="width:100%;height:100%">⬇ Резервная копия базы</button></a>' : ''}
     </div>
     <div class="stats">
-      <div class="stat glass"><div class="v">${active.length}</div><div class="l">объектов в работе</div></div>
-      <div class="stat glass"><div class="v">${money(funnelSum)}</div><div class="l">сумма воронки</div></div>
-      <div class="stat glass"><div class="v">${money(debt)}</div><div class="l">долги по договорам (срок наступил)</div></div>
-      <div class="stat glass"><div class="v">${stalled}</div><div class="l">зависших объектов</div></div>
-      <div class="stat glass"><div class="v">${tasksToday}</div><div class="l">задач на сегодня и просрочено</div></div>
-      <div class="stat glass"><div class="v">${alerts.length}</div><div class="l">сроки договоров и ТО требуют внимания</div></div>
+      <div class="stat glass"><div class="v" data-anim-key="stat-active" data-anim-num="${active.length}">${active.length}</div><div class="l">объектов в работе</div></div>
+      <div class="stat glass"><div class="v" data-anim-key="stat-funnel" data-anim-num="${funnelSum}" data-anim-fmt="money">${money(funnelSum)}</div><div class="l">сумма воронки</div></div>
+      <div class="stat glass"><div class="v" data-anim-key="stat-debt" data-anim-num="${debt}" data-anim-fmt="money">${money(debt)}</div><div class="l">долги по договорам (срок наступил)</div></div>
+      <div class="stat glass"><div class="v" data-anim-key="stat-stalled" data-anim-num="${stalled}">${stalled}</div><div class="l">зависших объектов</div></div>
+      <div class="stat glass"><div class="v" data-anim-key="stat-tasks" data-anim-num="${tasksToday}">${tasksToday}</div><div class="l">задач на сегодня и просрочено</div></div>
+      <div class="stat glass"><div class="v" data-anim-key="stat-alerts" data-anim-num="${alerts.length}">${alerts.length}</div><div class="l">сроки договоров и ТО требуют внимания</div></div>
     </div>
-    ${(alerts.length || supplyAlerts.length) ? `<div class="list glass" id="alert-banner" style="margin-bottom:12px;cursor:pointer;border-color:rgba(255,90,90,.7)">
+    ${(alerts.length || supplyAlerts.length) ? `<div class="list glass ${alertSig !== prevAlertSig ? 'signal-enter' : ''}" id="alert-banner" style="margin-bottom:12px;cursor:pointer;border-color:rgba(255,90,90,.7)">
       <b class="overdue">⚠ Требует внимания сегодня: ${alerts.length + supplyAlerts.length}</b>
       <span class="muted">— сроки договоров${toPending ? `, невыполненное ТО (${toPending})` : ''}${supplyAlerts.length ? `, снабжение: ${supplyAlerts.map(x => esc(x.text)).join('; ')}` : ''}. Нажмите, чтобы открыть аналитику.</span></div>` : ''}
     <nav class="tabs">${[['funnel','Воронка','▦'],['chats','Чаты','💬'],['clients','Клиенты','👥'],['supply','Снабжение','🧰'],['tasks','Задачи','✓'],['analytics','Аналитика','◔'],['journal','Журнал','☰'],
@@ -104,13 +169,27 @@ function render() {
     if (b.dataset.tab !== 'chats') { stopChatPolling(); if (chatsTimer) { clearInterval(chatsTimer); chatsTimer = null; } }
     tab = b.dataset.tab; render();
   });
+  bindAnimSwitch();
   updateChatsBadge();
   const activeTabBtn = document.querySelector('.tabs button.active');
+  if (activeTabBtn && tabChanged) activeTabBtn.classList.add('glow-in');
   if (activeTabBtn && window.innerWidth <= 760) activeTabBtn.scrollIntoView({ block: 'nearest', inline: 'center' });
   initPushUI();
   renderPresence();
   startHeartbeat();
+  animateNumbers(document.querySelector('.stats'));
+  prevAlertSig = alertSig;
   ({ funnel: viewFunnel, chats: viewChats, clients: viewClients, supply: viewSupply, tasks: viewTasks, analytics: viewAnalytics, journal: viewJournal, users: viewUsers })[tab]();
+  renderedTab = tab;
+  if (tabChanged && animMode !== 'off') {
+    const view = $('#view');
+    if (view) {
+      view.classList.add('view-enter');
+      /* класс снимаем после анимации: transform на #view иначе станет
+         containing block для fixed-диалога чатов на телефоне */
+      setTimeout(() => view.classList.remove('view-enter'), animMode === 'fast' ? 340 : 580);
+    }
+  }
 }
 
 
@@ -241,7 +320,7 @@ function viewFunnel() {
     <div class="kanban">${S.meta.stages.map(stage => {
       const col = deals.filter(d => d.stage === stage);
       return `<div class="col glass ${mobileStage===stage?'mobile-active':''}"><h3>${STAGE_LABELS[stage]} <span class="sum">${col.length} · ${money(col.reduce((s,d)=>s+(d.amount||0),0))}</span></h3>
-      ${col.map(d => `<div class="card glass ${d.stalled?'stalled':''}" data-deal="${d.id}">
+      ${col.map(d => `<div class="card glass ${d.stalled?'stalled':''} ${d.id === glowDealId ? 'card-glow' : ''}" data-deal="${d.id}">
         <div class="t">${esc(d.title)}${d.unread ? `<span class="unread-badge" title="Непрочитанные сообщения в чате объекта">${d.unread}</span>` : ''}</div>
         <div class="m">${esc(clientName(d.client_id))}</div>
         <div class="m">${d.service ? `<span class="badge">${esc(d.service)}</span>` : '<span class="badge red">услуга не указана</span>'}${d.stalled ? '<span class="badge red">завис</span>' : ''}
@@ -260,14 +339,30 @@ function viewFunnel() {
   $('#f-service').onchange = e => { filterService = e.target.value; viewFunnel(); };
   $('#f-stalled').onchange = e => { onlyStalled = e.target.checked; viewFunnel(); };
   document.querySelectorAll('[data-deal]').forEach(c => c.onclick = () => dealCard(Number(c.dataset.deal)));
+  if (glowDealId) { const g = glowDealId; setTimeout(() => { if (glowDealId === g) glowDealId = null; }, 900); }
 }
 
+let modalCloseTimer = null;
 function modal(html, cls = '') {
   stopChatPolling();
-  $('#modal-root').innerHTML = `<div class="modal-back"><div class="modal glass ${cls}">${html}</div></div>`;
+  if (modalCloseTimer) { clearTimeout(modalCloseTimer); modalCloseTimer = null; }
+  /* карточка перерисовывается после каждого действия — анимация входа
+     только при первом открытии, не при обновлении уже открытой */
+  const alreadyOpen = !!$('.modal-back:not(.closing)');
+  $('#modal-root').innerHTML = `<div class="modal-back ${alreadyOpen ? 'no-enter' : ''}"><div class="modal glass ${cls}">${html}</div></div>`;
   $('.modal-back').onclick = e => { if (e.target.classList.contains('modal-back')) closeModal(); };
 }
-function closeModal() { stopChatPolling(); $('#modal-root').innerHTML = ''; }
+function closeModal() {
+  stopChatPolling();
+  const back = $('.modal-back');
+  if (!back) { $('#modal-root').innerHTML = ''; return; }
+  if (animMode === 'off' || back.classList.contains('closing')) {
+    if (modalCloseTimer) { clearTimeout(modalCloseTimer); modalCloseTimer = null; }
+    $('#modal-root').innerHTML = ''; return;
+  }
+  back.classList.add('closing');
+  modalCloseTimer = setTimeout(() => { modalCloseTimer = null; $('#modal-root').innerHTML = ''; }, animDur());
+}
 function stopChatPolling() { if (chatTimer) { clearInterval(chatTimer); chatTimer = null; } }
 const field = (label, inner) => `<div><label>${label}</label>${inner}</div>`;
 const inp = (id, val = '', type = 'text', attrs = '') => `<input id="${id}" type="${type}" value="${esc(val ?? '')}" ${attrs}>`;
@@ -317,7 +412,8 @@ function dealForm(d = {}) {
       advance:$('#f-advance').value, paid:$('#f-paid').value,
       next_payment_date:$('#f-next-pay').value, refusal_reason:$('#f-refusal').value };
     try {
-      if (d.id) await api('/api/deals/' + d.id, { method:'PUT', body });
+      if (d.id) { await api('/api/deals/' + d.id, { method:'PUT', body });
+        if (body.stage !== d.stage) glowDealId = d.id; }
       else await api('/api/deals', { method:'POST', body });
       closeModal(); await load();
     } catch (e) { $('#f-err').textContent = e.message; }
@@ -1152,6 +1248,7 @@ async function viewAnalytics() {
   for (const x of ((a.supply || {}).signals || [])) signals.push({ tone: x.tone, text: x.text });
   for (const d of (a.prescriptions || []).filter(x => x.overdue)) signals.push({ tone: 'red',
     text: `Предписание МЧС просрочено: «${d.title}» — срок был ${d.deadline}` });
+  const signalSig = signals.map(s => s.tone + ':' + s.text).join('|');
 
   /* Кольцо-реактор воронки по стадиям */
   const stageColors = { new:'#38e1ff', survey:'#4da3ff', proposal:'#8b7bff', contract:'#ffb03d', work:'#ff7a3d', done:'#3ddc97' };
@@ -1214,10 +1311,10 @@ async function viewAnalytics() {
         .map(([k, l]) => `<button data-period="${k}" class="${analyticsPeriod === k ? 'active' : ''}">${l}</button>`).join('')}</div>
     </div>
     <div class="j-kpis">
-      ${[[active.length, 'объектов в работе'], [money(funnelSum), 'сумма воронки'],
-         [money(debtSum), 'долги по договорам'], [money(receivable), 'к получению по договорам'],
-         [stalled.length, 'зависших объектов'], [tasksToday, 'задач на сегодня']]
-        .map(([v, l]) => `<div class="j-kpi glass"><div class="j-num j-kpi-v">${v}</div><div class="muted">${l}</div></div>`).join('')}
+      ${[['active', active.length, '', 'объектов в работе'], ['funnel', funnelSum, 'money', 'сумма воронки'],
+         ['debt', debtSum, 'money', 'долги по договорам'], ['receivable', receivable, 'money', 'к получению по договорам'],
+         ['stalled', stalled.length, '', 'зависших объектов'], ['tasks', tasksToday, '', 'задач на сегодня']]
+        .map(([k, v, fmt, l]) => `<div class="j-kpi glass"><div class="j-num j-kpi-v" data-anim-key="j-${k}" data-anim-num="${v}" ${fmt ? `data-anim-fmt="${fmt}"` : ''}>${fmt === 'money' ? money(v) : v}</div><div class="muted">${l}</div></div>`).join('')}
     </div>
     <div class="j-grid">
       <section class="j-panel glass j-ring-panel"><h2>Воронка</h2>
@@ -1236,7 +1333,7 @@ async function viewAnalytics() {
           <b class="j-num">${x.count} · ${money(x.sum)}</b></div>`).join('')}
       </section>
       <section class="j-panel glass"><h2>Сигналы Джарвиса</h2>
-        ${signals.length ? signals.map(s => `<div class="j-signal ${s.tone}">${esc(s.text)}</div>`).join('')
+        ${signals.length ? signals.map(s => `<div class="j-signal ${s.tone} ${signalSig !== prevSignalSig ? 'signal-enter' : ''}">${esc(s.text)}</div>`).join('')
           : '<div class="muted">Сигналов нет: сроки, ТО и долги под контролем.</div>'}
         <h2 style="margin-top:18px">Радар сроков</h2>
         ${radar.length ? radar.map(r => `<div class="row"><span style="flex:1">${esc(r.title)}
@@ -1258,6 +1355,8 @@ async function viewAnalytics() {
       <section class="j-panel glass"><h2>Источники заявок</h2>${counts(a.sources)}</section>
       <section class="j-panel glass"><h2>Причины отказа</h2>${counts(a.refusals)}</section>
     </div></div>`;
+  animateNumbers($('#view'));
+  prevSignalSig = signalSig;
   document.querySelectorAll('[data-period]').forEach(b => b.onclick = () => { analyticsPeriod = b.dataset.period; viewAnalytics(); });
   document.querySelectorAll('.j-stage, .ring-seg').forEach(el => el.onclick = () => {
     const x = stageData.find(s => s.stage === el.dataset.stage);
@@ -1357,12 +1456,17 @@ async function viewUsers() {
 /* ---------- вкладка «Чаты»: все чаты объектов в одном месте ----------
    Это тот же чат сделки (deal_messages): сообщения из вкладки видны в
    карточке объекта и наоборот, файлы ложатся в документы стадии. */
+let prevChatsBadgeTotal = null;
 function updateChatsBadge() {
   const el = $('#chats-badge');
   if (!el || !S) return;
   const total = (S.deals || []).reduce((s, d) => s + (d.unread || 0), 0);
   el.hidden = !total;
   el.textContent = total > 99 ? '99+' : total;
+  if (prevChatsBadgeTotal !== null && total > prevChatsBadgeTotal && animMode !== 'off') {
+    el.classList.remove('badge-pop'); void el.offsetWidth; el.classList.add('badge-pop');
+  }
+  prevChatsBadgeTotal = total;
 }
 function chatListTime(iso) {
   if (!iso) return '';
@@ -1552,7 +1656,7 @@ function renderAddParticipant(deal) {
     } catch (e) { alert(e.message); }
   });
 }
-function chatMessageHtml(msg, prevDate) {
+function chatMessageHtml(msg, prevDate, isNew = false) {
   const dt = new Date(msg.created_at);
   const dateKey = dt.toLocaleDateString('ru-RU');
   const todayKey = new Date().toLocaleDateString('ru-RU');
@@ -1563,7 +1667,7 @@ function chatMessageHtml(msg, prevDate) {
   const file = msg.file_id && msg.file_name
     ? `<div class="chat-file"><a href="#" data-chat-file="${msg.file_id}">📎 ${esc(msg.file_name)}</a>
        <span class="muted">${Math.max(1, Math.round((msg.file_size || 0) / 1024))} КБ</span></div>` : '';
-  return { dateKey, html: sep + `<div class="chat-row ${mine ? 'mine' : ''}">
+  return { dateKey, html: sep + `<div class="chat-row ${mine ? 'mine' : ''} ${isNew ? 'msg-new' : ''}">
     ${mine ? '' : `<span class="avatar sm" title="${esc(msg.login)}">${initials(msg.login)}</span>`}
     <div class="chat-bubble">
       ${mine ? '' : `<div class="chat-author">${esc(msg.login)}</div>`}
@@ -1578,8 +1682,10 @@ function appendChatMessages(messages, deal) {
   if (chatState.lastId === 0) box.innerHTML = '';
   let prevDate = chatState.lastDate || '';
   let html = '';
+  /* анимируем только сообщения, пришедшие после первой загрузки истории */
+  const isNewBatch = !!chatState.loaded;
   for (const msg of messages) {
-    const r = chatMessageHtml(msg, prevDate);
+    const r = chatMessageHtml(msg, prevDate, isNewBatch);
     prevDate = r.dateKey; html += r.html;
     chatState.lastId = Math.max(chatState.lastId, msg.id);
   }
@@ -1613,6 +1719,7 @@ async function pollChat(deal, first = false) {
     } else if (first) {
       box.innerHTML = '<div class="muted" style="padding:12px">Пока пусто. Напишите первое сообщение команде по этому объекту.</div>';
     }
+    if (first) chatState.loaded = true;
     if (JSON.stringify(r.participants) !== JSON.stringify(chatState.participants)) {
       chatState.participants = r.participants; renderParticipants(deal); renderAddParticipant(deal);
     }
@@ -2130,9 +2237,16 @@ async function renderHtmlViewer(body, viewUrl, search) {
   search.setHtml(frame, htmlToText(html));
 }
 
-function closeViewer() { const v = $('#viewer-root'); if (v) v.remove(); }
+function closeViewer(immediate = false) {
+  const v = $('#viewer-root');
+  if (!v) return;
+  const back = v.querySelector('.viewer-back');
+  if (immediate || animMode === 'off' || !back || back.classList.contains('closing')) { v.remove(); return; }
+  back.classList.add('closing');
+  setTimeout(() => v.remove(), animDur());
+}
 async function openViewer(f) {
-  closeViewer();
+  closeViewer(true);
   const ext = (f.filename.split('.').pop() || '').toLowerCase();
   const root = document.createElement('div');
   root.id = 'viewer-root';

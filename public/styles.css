@@ -444,3 +444,124 @@ display:inline-flex;align-items:center;justify-content:center;border-radius:50%}
 }
 .chats-back{display:none}
 @media(max-width:760px){.chats-back{display:inline-flex}}
+
+/* ===== Анимации «световой след»: тёплое свечение ведёт взгляд =====
+   Режимы: html[data-anim="fast"|"calm"|"off"], переключатель в шапке,
+   выбор хранится в localStorage. Только transform/opacity/box-shadow. */
+:root{--anim-dur:380ms;--anim-dur-long:520ms;--anim-ease:cubic-bezier(.25,.8,.3,1);
+--anim-glow:.45}
+html[data-anim="fast"]{--anim-dur:200ms;--anim-dur-long:290ms;
+--anim-ease:cubic-bezier(.22,1.25,.36,1);--anim-glow:.75}
+html[data-anim="calm"]{--anim-dur:380ms;--anim-dur-long:520ms;
+--anim-ease:cubic-bezier(.25,.8,.3,1);--anim-glow:.45}
+html[data-anim="off"]{--anim-dur:0ms;--anim-dur-long:0ms;--anim-glow:0}
+html[data-anim="off"] *,html[data-anim="off"] *::before,html[data-anim="off"] *::after{
+animation:none!important;transition:none!important}
+html[data-anim="off"] .chat-messages{scroll-behavior:auto}
+
+/* переключатель скорости в шапке */
+.anim-switch{display:inline-flex;gap:2px;padding:3px;border-radius:99px;flex:0 0 auto;
+background:rgba(30,20,12,.5);border:1px solid rgba(255,225,195,.25)}
+.anim-switch button{border:none;background:transparent;padding:5px 11px;font-size:12px;
+border-radius:99px;opacity:.8;white-space:nowrap}
+.anim-switch button.active{background:linear-gradient(135deg,#ffb03d,#ff5f2e);
+opacity:1;font-weight:700;box-shadow:0 3px 12px rgba(255,120,40,.5)}
+@media(max-width:760px){
+  .anim-switch button{padding:5px 8px;font-size:11px}
+  .anim-switch .anim-label{display:none}
+}
+
+/* кнопки и чипы: вдавливание и пружинный отпуск, как стекло */
+button{transition:transform var(--anim-dur) var(--anim-ease),
+background-color var(--anim-dur) ease,box-shadow var(--anim-dur) ease,opacity var(--anim-dur) ease}
+button:active{transform:scale(.955)}
+.chat-item:active,.tabs button:active{transform:scale(.97)}
+.card{transition:transform var(--anim-dur) var(--anim-ease),
+background-color var(--anim-dur) ease,box-shadow var(--anim-dur-long) ease}
+.card:active{transform:scale(.99)}
+input,select,textarea{transition:border-color var(--anim-dur) ease,box-shadow var(--anim-dur) ease}
+input:focus,select:focus,textarea:focus{outline:none;border-color:rgba(255,176,61,.75);
+box-shadow:0 0 0 3px rgba(255,150,50,.22)}
+
+/* вкладки: свечение перетекает к активной */
+.tabs button,.deal-tabs button,.stage-chips button,.j-period button{
+transition:transform var(--anim-dur) var(--anim-ease),background-color var(--anim-dur) ease,
+box-shadow var(--anim-dur-long) ease,opacity var(--anim-dur) ease}
+@keyframes tabGlow{
+  0%{box-shadow:0 0 0 0 rgba(255,150,50,0)}
+  35%{box-shadow:0 0 26px 4px rgba(255,150,50,var(--anim-glow))}
+  100%{box-shadow:0 6px 18px rgba(255,120,40,.5)}}
+.tabs button.glow-in{animation:tabGlow var(--anim-dur-long) var(--anim-ease)}
+
+/* контент вкладки мягко собирается, без прыжков раскладки */
+@keyframes viewEnter{
+  from{opacity:0;transform:translateY(10px)}
+  to{opacity:1;transform:translateY(0)}}
+.view-enter{animation:viewEnter var(--anim-dur-long) var(--anim-ease)}
+
+/* модалки и просмотрщик: появление от центра, закрытие обратно */
+@keyframes backFade{from{opacity:0}to{opacity:1}}
+@keyframes modalIn{
+  from{opacity:0;transform:translateY(16px) scale(.965)}
+  to{opacity:1;transform:translateY(0) scale(1)}}
+.modal-back,.viewer-back{animation:backFade var(--anim-dur) ease}
+.modal,.viewer{animation:modalIn var(--anim-dur-long) var(--anim-ease)}
+.modal-back.no-enter,.modal-back.no-enter .modal{animation:none}
+.modal-back.closing,.viewer-back.closing{opacity:0;transition:opacity var(--anim-dur) ease}
+.modal-back.closing .modal,.viewer-back.closing .viewer{
+opacity:0;transform:translateY(12px) scale(.97);
+transition:opacity var(--anim-dur) ease,transform var(--anim-dur) var(--anim-ease)}
+
+/* сообщения чата: подъём и затухание янтарного свечения */
+@keyframes msgInMine{
+  from{opacity:0;transform:translate(14px,8px) scale(.97);
+    box-shadow:0 0 22px rgba(255,150,50,var(--anim-glow))}
+  to{opacity:1;transform:translate(0,0) scale(1);box-shadow:0 0 0 rgba(255,150,50,0)}}
+@keyframes msgInTheirs{
+  from{opacity:0;transform:translate(-12px,8px) scale(.97)}
+  to{opacity:1;transform:translate(0,0) scale(1)}}
+.chat-row.msg-new{animation:msgInTheirs var(--anim-dur-long) var(--anim-ease)}
+.chat-row.mine.msg-new{animation:msgInMine var(--anim-dur-long) var(--anim-ease)}
+.chat-date{animation:backFade var(--anim-dur) ease}
+
+/* бейдж непрочитанных мягко появляется при росте */
+@keyframes badgePop{
+  0%{transform:scale(.4);opacity:0}
+  60%{transform:scale(1.25);opacity:1}
+  100%{transform:scale(1)}}
+.tab-badge.badge-pop{animation:badgePop var(--anim-dur-long) var(--anim-ease)}
+
+/* изменившиеся цифры: янтарная подсветка на время докрутки */
+.num-changed{color:#ffd9a8;text-shadow:0 0 14px rgba(255,150,50,var(--anim-glow));
+transition:color var(--anim-dur-long) ease,text-shadow var(--anim-dur-long) ease}
+.stat .v,.j-kpi-v{font-variant-numeric:tabular-nums}
+
+/* конкурентный лист: лучшая цена пульсирует один раз, перерасход светится */
+@keyframes bestPulse{
+  0%{box-shadow:inset 0 0 0 0 rgba(61,220,151,0)}
+  40%{box-shadow:inset 0 0 18px 2px rgba(61,220,151,.55)}
+  100%{box-shadow:inset 0 0 0 0 rgba(61,220,151,0)}}
+@keyframes overGlow{
+  0%{box-shadow:inset 0 0 0 0 rgba(255,90,70,0)}
+  40%{box-shadow:inset 0 0 18px 2px rgba(255,90,70,.55)}
+  100%{box-shadow:inset 0 0 0 0 rgba(255,90,70,0)}}
+.supply-table td.supply-best{animation:bestPulse var(--anim-dur-long) var(--anim-ease)}
+.supply-table td.supply-over{animation:overGlow var(--anim-dur-long) var(--anim-ease)}
+
+/* сигналы внимания мягко появляются, когда состав изменился */
+@keyframes signalIn{
+  from{opacity:0;transform:translateY(-6px)}
+  to{opacity:1;transform:translateY(0)}}
+.signal-enter{animation:signalIn var(--anim-dur-long) var(--anim-ease)}
+
+/* карточка после смены стадии коротко светится в воронке */
+@keyframes cardGlow{
+  0%{box-shadow:0 0 0 0 rgba(255,150,50,0)}
+  35%{box-shadow:0 0 26px 3px rgba(255,150,50,var(--anim-glow))}
+  100%{box-shadow:0 14px 40px rgba(0,0,0,.38)}}
+.card.card-glow{animation:cardGlow var(--anim-dur-long) var(--anim-ease)}
+
+/* бары аналитики и прогресс снабжения растут плавно */
+.j-bar i,.supply-progress i{transition:width var(--anim-dur-long) var(--anim-ease)}
+.j-col-bars i{transition:height var(--anim-dur-long) var(--anim-ease)}
+.chat-people{animation:signalIn var(--anim-dur) var(--anim-ease)}
