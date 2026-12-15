@@ -175,6 +175,8 @@ function dealForm(d = {}) {
 
 async function dealCard(id) {
   const { deal: d, events } = await api('/api/deals/' + id);
+  const NEXT_SVC = { 'Проектирование': ['Монтаж','монтаж','проектирования'], 'Монтаж': ['ТО','ТО','монтажа'] };
+  const nextSvc = NEXT_SVC[d.service];
   modal(`<h2>${esc(d.title)} ${d.stalled ? '<span class="badge red">завис</span>' : ''}</h2>
     <div class="muted">${esc(clientName(d.client_id))} · ${STAGE_LABELS[d.stage]} · ${esc(d.service)} · источник: ${esc(d.source || '—')}</div>
     <div class="muted">${esc(d.address)}${d.area ? ' · ' + d.area + ' м²' : ''}</div>
@@ -200,17 +202,17 @@ async function dealCard(id) {
     <div class="muted" style="margin-top:12px">Создал: ${esc(d.created_by)} · изменил: ${esc(d.updated_by)} · ${new Date(d.updated_at).toLocaleString('ru-RU')}</div>
     <div style="display:flex;gap:10px;margin-top:14px;flex-wrap:wrap">
       <button class="primary" id="d-edit">Редактировать</button>
-      ${d.service === 'Монтаж' ? '<button class="primary" id="d-to">Предложить ТО → новая сделка</button>' : ''}
+      ${nextSvc ? `<button class="primary" id="d-next">Предложить ${nextSvc[1]} → новая сделка</button>` : ''}
       <button id="d-close">Закрыть</button></div>`);
   $('#d-close').onclick = closeModal;
   $('#d-edit').onclick = () => dealForm(d);
-  const toBtn = $('#d-to');
-  if (toBtn) toBtn.onclick = async () => {
-    if (!confirm('Создать отдельную сделку на ТО по этому объекту? Клиент, адрес и площадь подтянутся, останется указать сумму и предложить клиенту.')) return;
+  const nextBtn = $('#d-next');
+  if (nextBtn) nextBtn.onclick = async () => {
+    if (!confirm(`Создать отдельную сделку на ${nextSvc[1]} по этому объекту? Клиент, адрес и площадь подтянутся, останется указать сумму и предложить клиенту.`)) return;
     const dt = new Date(Date.now() + 7*864e5).toISOString().slice(0,10);
-    try { await api('/api/deals', { method:'POST', body:{ title: d.title + ' — ТО', client_id: d.client_id,
-      stage:'new', service:'ТО', address:d.address, area:d.area, source:d.source,
-      next_step:'Предложить ТО после монтажа', next_step_date:dt } });
+    try { await api('/api/deals', { method:'POST', body:{ title: d.title + ' — ' + nextSvc[0], client_id: d.client_id,
+      stage:'new', service:nextSvc[0], address:d.address, area:d.area, source:d.source,
+      next_step:`Предложить ${nextSvc[1]} после ${nextSvc[2]}`, next_step_date:dt } });
       closeModal(); tab = 'funnel'; await load();
     } catch (e) { alert(e.message); }
   };
