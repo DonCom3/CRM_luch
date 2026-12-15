@@ -246,3 +246,30 @@ cursor:text;border-radius:2px}
   .viewer-results{max-height:34dvh}
   .pdf-pages{padding:10px 4px;gap:12px}
 }
+
+/* Снабжение объекта */
+.supply-budget{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:10px 0}
+.supply-budget>div{background:rgba(255,235,214,.07);border:1px solid rgba(255,225,195,.16);border-radius:16px;padding:11px 13px}
+.supply-progress{height:12px;border-radius:99px;background:rgba(255,235,214,.13);overflow:hidden;margin:8px 0}
+.supply-progress i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#ffb03d,#ff5f2e)}
+.supply-progress i.over{background:linear-gradient(90deg,#ff5f2e,#e63b2e)}
+.supply-req{border:1px solid rgba(255,225,195,.18);border-radius:18px;padding:13px 15px;margin:10px 0;background:rgba(255,235,214,.05)}
+.supply-scroll{overflow-x:auto;margin-top:10px}
+.supply-table{min-width:560px}
+.supply-table td.supply-best{background:rgba(61,220,151,.18);font-weight:700}
+.supply-table td.supply-over{background:rgba(255,70,60,.20)}
+.supply-save{color:#7de8b8;font-weight:700}
+.supply-item-row{display:grid;grid-template-columns:minmax(160px,1fr) 90px 80px 130px 38px;gap:7px;margin-bottom:7px}
+.supply-item-row.offer{grid-template-columns:minmax(150px,1fr) 80px 70px 120px minmax(150px,1fr) 38px}
+@media(max-width:760px){
+  .deal-layout[data-active="supply"] .deal-chat,
+  .deal-layout[data-active="supply"] section[data-pane="object"],
+  .deal-layout[data-active="supply"] section[data-pane="docs"],
+  .deal-layout[data-active="object"] section[data-pane="supply"],
+  .deal-layout[data-active="docs"] section[data-pane="supply"],
+  .deal-layout[data-active="chat"] section[data-pane="supply"]{display:none}
+  .deal-tabs button{font-size:12px;padding:9px 2px}
+  .supply-item-row,.supply-item-row.offer{grid-template-columns:1fr 74px 62px 104px 34px}
+  .supply-item-row.offer select{grid-column:1/-1}
+  .tabs button{font-size:9px}
+}

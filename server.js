@@ -69,6 +69,37 @@ CREATE TABLE IF NOT EXISTS deal_reads(
   deal_id INTEGER NOT NULL REFERENCES deals(id), login TEXT NOT NULL,
   last_read_message_id INTEGER NOT NULL DEFAULT 0, read_at TEXT,
   PRIMARY KEY(deal_id, login));
+CREATE TABLE IF NOT EXISTS suppliers(
+  id INTEGER PRIMARY KEY, name TEXT NOT NULL, contact TEXT DEFAULT '',
+  phone TEXT DEFAULT '', email TEXT DEFAULT '', note TEXT DEFAULT '',
+  created_by TEXT, updated_by TEXT, created_at TEXT, updated_at TEXT, deleted_at TEXT);
+CREATE TABLE IF NOT EXISTS deal_budget_items(
+  id INTEGER PRIMARY KEY, deal_id INTEGER NOT NULL REFERENCES deals(id),
+  name TEXT NOT NULL, qty REAL NOT NULL DEFAULT 1, unit TEXT DEFAULT 'шт',
+  limit_price REAL NOT NULL DEFAULT 0, created_by TEXT,
+  created_at TEXT, updated_at TEXT, deleted_at TEXT);
+CREATE TABLE IF NOT EXISTS supply_requests(
+  id INTEGER PRIMARY KEY, deal_id INTEGER NOT NULL REFERENCES deals(id),
+  title TEXT NOT NULL DEFAULT 'Заявка на материалы', status TEXT NOT NULL DEFAULT 'draft',
+  reject_reason TEXT DEFAULT '', approved_by TEXT, selected_offer_id INTEGER,
+  payment_date TEXT DEFAULT '', delivery_date TEXT DEFAULT '',
+  paid_at TEXT, received_at TEXT, overrun_confirmed INTEGER NOT NULL DEFAULT 0,
+  created_by TEXT, updated_by TEXT, created_at TEXT, updated_at TEXT, deleted_at TEXT);
+CREATE TABLE IF NOT EXISTS supply_request_items(
+  id INTEGER PRIMARY KEY, request_id INTEGER NOT NULL REFERENCES supply_requests(id),
+  budget_item_id INTEGER, name TEXT NOT NULL, qty REAL NOT NULL DEFAULT 1,
+  unit TEXT DEFAULT 'шт', limit_price REAL NOT NULL DEFAULT 0,
+  due_date TEXT DEFAULT '', comment TEXT DEFAULT '');
+CREATE TABLE IF NOT EXISTS supply_offers(
+  id INTEGER PRIMARY KEY, request_id INTEGER NOT NULL REFERENCES supply_requests(id),
+  supplier_id INTEGER NOT NULL REFERENCES suppliers(id),
+  delivery_cost REAL NOT NULL DEFAULT 0, delivery_days INTEGER,
+  payment_terms TEXT DEFAULT '', file_id INTEGER REFERENCES deal_files(id),
+  created_by TEXT, created_at TEXT, updated_at TEXT, deleted_at TEXT);
+CREATE TABLE IF NOT EXISTS supply_offer_items(
+  id INTEGER PRIMARY KEY, offer_id INTEGER NOT NULL REFERENCES supply_offers(id),
+  request_item_id INTEGER, name TEXT NOT NULL, qty REAL NOT NULL DEFAULT 1,
+  unit TEXT DEFAULT 'шт', price REAL NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS audit_log(
   id INTEGER PRIMARY KEY, login TEXT, action TEXT NOT NULL, entity TEXT NOT NULL,
   entity_id INTEGER, summary TEXT DEFAULT '', created_at TEXT NOT NULL);
@@ -79,6 +110,8 @@ if (!db.prepare("SELECT name FROM pragma_table_info('users') WHERE name='disable
   db.exec('ALTER TABLE users ADD COLUMN disabled INTEGER NOT NULL DEFAULT 0');
 if (!db.prepare("SELECT name FROM pragma_table_info('users') WHERE name='last_seen_at'").get())
   db.exec('ALTER TABLE users ADD COLUMN last_seen_at TEXT');
+if (!db.prepare("SELECT name FROM pragma_table_info('deals') WHERE name='budget_amount'").get())
+  db.exec('ALTER TABLE deals ADD COLUMN budget_amount REAL NOT NULL DEFAULT 0');
 for (const col of ['contract_date','contract_end_date','to_done_month'])
   if (!db.prepare(`SELECT name FROM pragma_table_info('deals') WHERE name='${col}'`).get())
     db.exec(`ALTER TABLE deals ADD COLUMN ${col} TEXT DEFAULT ''`);
@@ -259,6 +292,50 @@ function presenceList() {
     .map(u => ({ login: u.login, role: u.role, disabled: !!u.disabled,
       last_seen_at: u.last_seen_at || null, online: !u.disabled && isOnline(u.last_seen_at) }));
 }
+/* Сигналы снабжения для баннера и аналитики: только доступные пользователю объекты */
+function supplySignals(user) {
+  const deals = db.prepare('SELECT * FROM deals WHERE deleted_at IS NULL').all()
+    .filter(d => canAccessDeal(user, d));
+  const byId = new Map(deals.map(d => [d.id, d]));
+  const tomorrow = new Date(Date.now() + 864e5).toISOString().slice(0,10);
+  const signals = [];
+  let spent = 0, savings = 0;
+  const byStatus = {};
+  for (const r of db.prepare(`SELECT * FROM supply_requests WHERE deleted_at IS NULL ORDER BY updated_at DESC`).all()) {
+    const deal = byId.get(r.deal_id); if (!deal) continue;
+    byStatus[r.status] = (byStatus[r.status] || 0) + 1;
+    if (r.status === 'pending') signals.push({ tone:'gold', kind:'supply_pending', deal_id: deal.id,
+      text:`Заявка на материалы №${r.id} ждёт согласования: «${deal.title}»` });
+    if (r.status === 'invoice_pending') signals.push({ tone:'gold', kind:'supply_invoice', deal_id: deal.id,
+      text:`Счёт по заявке №${r.id} ждёт согласования: «${deal.title}»` });
+    if (r.delivery_date && (r.delivery_date === today() || r.delivery_date === tomorrow)
+        && ['to_pay','paid','delivery'].includes(r.status))
+      signals.push({ tone:'gold', kind:'supply_delivery', deal_id: deal.id,
+        text:`Доставка по заявке №${r.id} ${r.delivery_date === today() ? 'сегодня' : 'завтра'}: «${deal.title}»` });
+    if (['to_pay','paid','delivery','received'].includes(r.status) && r.selected_offer_id) {
+      const offer = db.prepare('SELECT * FROM supply_offers WHERE id=? AND deleted_at IS NULL').get(r.selected_offer_id);
+      if (offer) {
+        const goods = db.prepare('SELECT COALESCE(SUM(qty*price),0) AS s FROM supply_offer_items WHERE offer_id=?').get(offer.id).s;
+        spent += goods + (offer.delivery_cost || 0);
+        const limit = db.prepare('SELECT COALESCE(SUM(qty*limit_price),0) AS s FROM supply_request_items WHERE request_id=?').get(r.id).s;
+        if (limit > 0) savings += limit - goods;
+      }
+    }
+  }
+  for (const deal of deals) {
+    const budget = deal.budget_amount || deal.amount || 0;
+    if (!budget) continue;
+    let dealSpent = 0;
+    for (const r of db.prepare(`SELECT * FROM supply_requests WHERE deal_id=? AND deleted_at IS NULL
+        AND status IN ('to_pay','paid','delivery','received') AND selected_offer_id IS NOT NULL`).all(deal.id)) {
+      const offer = db.prepare('SELECT * FROM supply_offers WHERE id=? AND deleted_at IS NULL').get(r.selected_offer_id);
+      if (offer) dealSpent += db.prepare('SELECT COALESCE(SUM(qty*price),0) AS s FROM supply_offer_items WHERE offer_id=?').get(offer.id).s + (offer.delivery_cost || 0);
+    }
+    if (dealSpent > budget) signals.push({ tone:'red', kind:'supply_overrun', deal_id: deal.id,
+      text:`Перерасход бюджета снабжения на ${Math.round(dealSpent-budget).toLocaleString('ru-RU')} ₽: «${deal.title}»` });
+  }
+  return { signals, spent, savings, by_status: byStatus };
+}
 function state(user) {
   return {
     clients: db.prepare('SELECT * FROM clients WHERE deleted_at IS NULL ORDER BY name').all(),
@@ -270,6 +347,7 @@ function state(user) {
     files: db.prepare('SELECT id,deal_id,stage,filename,mime,size,uploaded_by,created_at FROM deal_files WHERE deleted_at IS NULL ORDER BY created_at').all(),
     users: db.prepare('SELECT login, role FROM users WHERE disabled=0 ORDER BY id').all(),
     ...(user.role === 'admin' ? { presence: presenceList() } : {}),
+    supply_signals: supplySignals(user).signals,
     meta: { stages: STAGES, services: SERVICES, sources: SOURCES, docs: DOCS },
   };
 }
@@ -776,6 +854,472 @@ async function api(req, res, url) {
     return send(res, 200, { ok: true, unread: unreadFor(user, id) });
   }
 
+  /* ---------- снабжение объекта ---------- */
+  const supplyDeal = async (dealId) => db.prepare('SELECT * FROM deals WHERE id=? AND deleted_at IS NULL').get(dealId);
+  const supplyAccess = (deal) => {
+    if (!deal) return 404;
+    if (!canAccessDeal(user, deal)) return 403;
+    return 0;
+  };
+  const supplyEvent = (deal, text) => {
+    db.prepare('INSERT INTO deal_events(deal_id,kind,text,created_by,created_at) VALUES(?,?,?,?,?)')
+      .run(deal.id, 'comment', text, user.login, now());
+    db.prepare('UPDATE deals SET updated_at=?, updated_by=? WHERE id=?').run(now(), user.login, deal.id);
+  };
+  const supplyRequest = (id) => db.prepare(`SELECT r.*, d.title AS deal_title, d.created_by AS deal_created_by
+    FROM supply_requests r JOIN deals d ON d.id=r.deal_id
+    WHERE r.id=? AND r.deleted_at IS NULL AND d.deleted_at IS NULL`).get(id);
+  const offerTotal = (offer) => {
+    const items = db.prepare('SELECT * FROM supply_offer_items WHERE offer_id=?').all(offer.id);
+    const goods = items.reduce((s, x) => s + (x.qty || 0) * (x.price || 0), 0);
+    return { items, goods, total: goods + (offer.delivery_cost || 0) };
+  };
+  const supplyDetail = (deal) => {
+    const budgetItems = db.prepare('SELECT * FROM deal_budget_items WHERE deal_id=? AND deleted_at IS NULL ORDER BY id').all(deal.id);
+    const requests = db.prepare('SELECT * FROM supply_requests WHERE deal_id=? AND deleted_at IS NULL ORDER BY id DESC').all(deal.id)
+      .map(r => {
+        const items = db.prepare('SELECT * FROM supply_request_items WHERE request_id=? ORDER BY id').all(r.id);
+        const offers = db.prepare(`SELECT o.*, s.name AS supplier_name, s.email AS supplier_email
+          FROM supply_offers o JOIN suppliers s ON s.id=o.supplier_id
+          WHERE o.request_id=? AND o.deleted_at IS NULL ORDER BY o.id`).all(r.id)
+          .map(o => ({ ...o, ...offerTotal(o) }));
+        const limitTotal = items.reduce((s, x) => s + (x.qty || 0) * (x.limit_price || 0), 0);
+        return { ...r, items, offers, limit_total: limitTotal };
+      });
+    const spentStatuses = ['to_pay','paid','delivery','received'];
+    let spent = 0, savings = 0;
+    for (const r of requests) {
+      if (!spentStatuses.includes(r.status) || !r.selected_offer_id) continue;
+      const offer = r.offers.find(o => o.id === r.selected_offer_id);
+      if (!offer) continue;
+      spent += offer.total;
+      if (r.limit_total > 0) savings += r.limit_total - offer.goods;
+    }
+    const budget = deal.budget_amount || deal.amount || 0;
+    return { budget, budget_is_default: !deal.budget_amount, spent, remaining: budget - spent,
+      overrun: Math.max(0, spent - budget), savings, budget_items: budgetItems, requests,
+      suppliers: db.prepare('SELECT * FROM suppliers WHERE deleted_at IS NULL ORDER BY name').all(),
+      can_approve: user.role === 'admin',
+      can_edit_budget: user.role === 'admin' || deal.created_by === user.login };
+  };
+  const validateSupplier = (b, existing = {}) => {
+    const s = { ...existing };
+    if (b.name !== undefined) s.name = str(b.name, 200);
+    if (!s.name || s.name.length < 2) return { error: 'Название поставщика — от 2 до 200 символов' };
+    if (b.contact !== undefined) s.contact = str(b.contact, 100);
+    if (b.note !== undefined) s.note = str(b.note, 500);
+    if (b.phone !== undefined) {
+      const p = normalizePhone(b.phone);
+      if (p === null) return { error: 'Телефон поставщика должен быть в формате +7(XXX)XXX-XX-XX' };
+      s.phone = p;
+    }
+    if (b.email !== undefined) {
+      const e = str(b.email, 100).toLowerCase();
+      if (e && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e))
+        return { error: 'Email поставщика должен быть в формате name@company.ru' };
+      s.email = e;
+    }
+    return { supplier: s };
+  };
+  const cleanSupplyItems = (raw, withPrice) => {
+    if (!Array.isArray(raw) || !raw.length) return { error: 'Нужна хотя бы одна позиция' };
+    if (raw.length > 300) return { error: 'Слишком много позиций (максимум 300)' };
+    const items = [];
+    for (const x of raw) {
+      const name = str(x && x.name, 300);
+      const qty = Number(x && x.qty);
+      if (!name) return { error: 'У каждой позиции нужно название' };
+      if (!Number.isFinite(qty) || qty <= 0) return { error: `Количество позиции «${name}» должно быть больше нуля` };
+      items.push({ name, qty, unit: str(x.unit, 30) || 'шт',
+        limit_price: num(x.limit_price), price: num(x.price),
+        budget_item_id: x.budget_item_id ? Number(x.budget_item_id) : null,
+        request_item_id: x.request_item_id ? Number(x.request_item_id) : null,
+        due_date: str(x.due_date, 32), comment: str(x.comment, 500) });
+    }
+    return { items };
+  };
+
+  if (p === '/api/suppliers' && method === 'GET')
+    return send(res, 200, { suppliers: db.prepare('SELECT * FROM suppliers WHERE deleted_at IS NULL ORDER BY name').all() });
+  if (p === '/api/suppliers' && method === 'POST') {
+    const b = await readBody(req);
+    const v = validateSupplier(b);
+    if (v.error) return send(res, 400, { error: v.error });
+    const s = v.supplier;
+    const r = db.prepare(`INSERT INTO suppliers(name,contact,phone,email,note,created_by,updated_by,created_at,updated_at)
+      VALUES(?,?,?,?,?,?,?,?,?)`).run(s.name, s.contact || '', s.phone || '', s.email || '', s.note || '',
+      user.login, user.login, now(), now());
+    audit(user.login, 'create', 'supplier', Number(r.lastInsertRowid), `Создан поставщик «${s.name}»`);
+    return send(res, 201, { id: Number(r.lastInsertRowid) });
+  }
+  m = p.match(/^\/api\/suppliers\/(\d+)$/);
+  if (m && (method === 'PUT' || method === 'DELETE')) {
+    const id = Number(m[1]);
+    const cur = db.prepare('SELECT * FROM suppliers WHERE id=? AND deleted_at IS NULL').get(id);
+    if (!cur) return send(res, 404, { error: 'Поставщик не найден' });
+    if (method === 'DELETE') {
+      if (user.role !== 'admin') return send(res, 403, { error: 'Удалять поставщиков может только администратор' });
+      db.prepare('UPDATE suppliers SET deleted_at=?, updated_by=? WHERE id=?').run(now(), user.login, id);
+      audit(user.login, 'delete', 'supplier', id, `Удалён поставщик «${cur.name}» (мягкое удаление)`);
+      return send(res, 200, { ok: true });
+    }
+    const b = await readBody(req);
+    const v = validateSupplier(b, cur);
+    if (v.error) return send(res, 400, { error: v.error });
+    const s = v.supplier;
+    db.prepare('UPDATE suppliers SET name=?,contact=?,phone=?,email=?,note=?,updated_by=?,updated_at=? WHERE id=?')
+      .run(s.name, s.contact || '', s.phone || '', s.email || '', s.note || '', user.login, now(), id);
+    audit(user.login, 'update', 'supplier', id, `Поставщик «${cur.name}» обновлён`);
+    return send(res, 200, { ok: true });
+  }
+
+  /* общий реестр снабжения: только объекты, доступные пользователю */
+  if (p === '/api/supply' && method === 'GET') {
+    const deals = db.prepare('SELECT * FROM deals WHERE deleted_at IS NULL').all()
+      .filter(d => canAccessDeal(user, d));
+    const dealIds = new Set(deals.map(d => d.id));
+    const requests = db.prepare(`SELECT r.*, d.title AS deal_title FROM supply_requests r
+      JOIN deals d ON d.id=r.deal_id WHERE r.deleted_at IS NULL AND d.deleted_at IS NULL
+      ORDER BY r.updated_at DESC`).all().filter(r => dealIds.has(r.deal_id))
+      .map(r => {
+        const items = db.prepare('SELECT * FROM supply_request_items WHERE request_id=?').all(r.id);
+        const offers = db.prepare('SELECT * FROM supply_offers WHERE request_id=? AND deleted_at IS NULL').all(r.id)
+          .map(o => ({ ...o, ...offerTotal(o) }));
+        const selected = offers.find(o => o.id === r.selected_offer_id);
+        return { ...r, items_count: items.length,
+          limit_total: items.reduce((s, x) => s + x.qty * x.limit_price, 0),
+          offers_count: offers.length, selected_total: selected ? selected.total : null,
+          selected_goods: selected ? selected.goods : null };
+      });
+    let spent = 0, savings = 0;
+    for (const r of requests) if (['to_pay','paid','delivery','received'].includes(r.status) && r.selected_total != null) {
+      spent += r.selected_total;
+      if (r.limit_total > 0 && r.selected_goods != null) savings += r.limit_total - r.selected_goods;
+    }
+    const byStatus = {};
+    for (const r of requests) byStatus[r.status] = (byStatus[r.status] || 0) + 1;
+    return send(res, 200, { requests,
+      suppliers: db.prepare('SELECT * FROM suppliers WHERE deleted_at IS NULL ORDER BY name').all(),
+      summary: { spent, savings, by_status: byStatus, total: requests.length } });
+  }
+
+  m = p.match(/^\/api\/deals\/(\d+)\/supply$/);
+  if (m && method === 'GET') {
+    const deal = await supplyDeal(Number(m[1]));
+    const code = supplyAccess(deal);
+    if (code) return send(res, code, { error: code === 404 ? 'Объект не найден' : 'Нет доступа к снабжению этой сделки. Попросите подключить вас к объекту.' });
+    return send(res, 200, supplyDetail(deal));
+  }
+  m = p.match(/^\/api\/deals\/(\d+)\/supply\/budget$/);
+  if (m && method === 'PUT') {
+    const deal = await supplyDeal(Number(m[1]));
+    const code = supplyAccess(deal);
+    if (code) return send(res, code, { error: 'Нет доступа к снабжению этой сделки' });
+    if (!(user.role === 'admin' || deal.created_by === user.login))
+      return send(res, 403, { error: 'Бюджет объекта меняет администратор или создатель сделки' });
+    const b = await readBody(req);
+    const budget = b.budget_amount === null || b.budget_amount === '' ? 0 : num(b.budget_amount);
+    db.prepare('UPDATE deals SET budget_amount=?, updated_by=?, updated_at=? WHERE id=?').run(budget, user.login, now(), deal.id);
+    audit(user.login, 'update', 'deal_budget', deal.id, `Бюджет снабжения объекта «${deal.title}»: ${budget.toLocaleString('ru-RU')} ₽`);
+    supplyEvent(deal, `Бюджет снабжения установлен: ${budget.toLocaleString('ru-RU')} ₽`);
+    return send(res, 200, supplyDetail({ ...deal, budget_amount: budget }));
+  }
+  m = p.match(/^\/api\/deals\/(\d+)\/supply\/budget-items$/);
+  if (m && method === 'POST') {
+    const deal = await supplyDeal(Number(m[1]));
+    const code = supplyAccess(deal);
+    if (code) return send(res, code, { error: 'Нет доступа к снабжению этой сделки' });
+    const b = await readBody(req);
+    const v = cleanSupplyItems(b.items);
+    if (v.error) return send(res, 400, { error: v.error });
+    if (b.replace) db.prepare('UPDATE deal_budget_items SET deleted_at=? WHERE deal_id=? AND deleted_at IS NULL').run(now(), deal.id);
+    const ins = db.prepare(`INSERT INTO deal_budget_items(deal_id,name,qty,unit,limit_price,created_by,created_at,updated_at)
+      VALUES(?,?,?,?,?,?,?,?)`);
+    for (const x of v.items) ins.run(deal.id, x.name, x.qty, x.unit, x.limit_price, user.login, now(), now());
+    audit(user.login, 'create', 'deal_budget_item', deal.id,
+      `В бюджет объекта «${deal.title}» добавлено позиций: ${v.items.length}${b.replace ? ' (замена сметы)' : ''}`);
+    supplyEvent(deal, `Позиции бюджета снабжения ${b.replace ? 'заменены импортом сметы' : 'добавлены'}: ${v.items.length} поз.`);
+    return send(res, 201, supplyDetail(deal));
+  }
+  m = p.match(/^\/api\/supply\/budget-items\/(\d+)$/);
+  if (m && (method === 'PUT' || method === 'DELETE')) {
+    const item = db.prepare('SELECT * FROM deal_budget_items WHERE id=? AND deleted_at IS NULL').get(Number(m[1]));
+    if (!item) return send(res, 404, { error: 'Позиция бюджета не найдена' });
+    const deal = await supplyDeal(item.deal_id);
+    const code = supplyAccess(deal);
+    if (code) return send(res, code, { error: 'Нет доступа к снабжению этой сделки' });
+    if (method === 'DELETE') {
+      db.prepare('UPDATE deal_budget_items SET deleted_at=? WHERE id=?').run(now(), item.id);
+      audit(user.login, 'delete', 'deal_budget_item', item.id, `Удалена позиция бюджета «${item.name}» объекта «${deal.title}»`);
+      return send(res, 200, supplyDetail(deal));
+    }
+    const b = await readBody(req);
+    const v = cleanSupplyItems([{ ...item, ...b }]);
+    if (v.error) return send(res, 400, { error: v.error });
+    const x = v.items[0];
+    db.prepare('UPDATE deal_budget_items SET name=?,qty=?,unit=?,limit_price=?,updated_at=? WHERE id=?')
+      .run(x.name, x.qty, x.unit, x.limit_price, now(), item.id);
+    audit(user.login, 'update', 'deal_budget_item', item.id, `Позиция бюджета «${x.name}» объекта «${deal.title}» обновлена`);
+    return send(res, 200, supplyDetail(deal));
+  }
+
+  m = p.match(/^\/api\/deals\/(\d+)\/supply\/requests$/);
+  if (m && method === 'POST') {
+    const deal = await supplyDeal(Number(m[1]));
+    const code = supplyAccess(deal);
+    if (code) return send(res, code, { error: 'Нет доступа к снабжению этой сделки' });
+    const b = await readBody(req);
+    const v = cleanSupplyItems(b.items);
+    if (v.error) return send(res, 400, { error: v.error });
+    const status = b.submit ? 'pending' : 'draft';
+    const r = db.prepare(`INSERT INTO supply_requests(deal_id,title,status,created_by,updated_by,created_at,updated_at)
+      VALUES(?,?,?,?,?,?,?)`).run(deal.id, str(b.title, 200) || 'Заявка на материалы', status,
+      user.login, user.login, now(), now());
+    const reqId = Number(r.lastInsertRowid);
+    const ins = db.prepare(`INSERT INTO supply_request_items(request_id,budget_item_id,name,qty,unit,limit_price,due_date,comment)
+      VALUES(?,?,?,?,?,?,?,?)`);
+    for (const x of v.items) {
+      let limit = x.limit_price;
+      if (x.budget_item_id && !limit) {
+        const bi = db.prepare('SELECT limit_price FROM deal_budget_items WHERE id=? AND deal_id=? AND deleted_at IS NULL')
+          .get(x.budget_item_id, deal.id);
+        if (bi) limit = bi.limit_price;
+      }
+      ins.run(reqId, x.budget_item_id, x.name, x.qty, x.unit, limit, x.due_date, x.comment);
+    }
+    audit(user.login, 'create', 'supply_request', reqId,
+      `Заявка на материалы №${reqId} по объекту «${deal.title}» (${status === 'pending' ? 'на согласовании' : 'черновик'}, позиций: ${v.items.length})`);
+    supplyEvent(deal, `Снабжение: создана заявка №${reqId} «${str(b.title, 200) || 'Заявка на материалы'}»${status === 'pending' ? ' и отправлена на согласование' : ' (черновик)'}.`);
+    if (status === 'pending')
+      push.notifyAsync(recipients({ admins: adminLogins() }, user.login),
+        { title: deal.title, body: `Заявка на материалы №${reqId} ждёт согласования · ${user.login}`,
+          url: `/?deal=${deal.id}`, tag: `supply-${reqId}` });
+    return send(res, 201, { id: reqId, ...supplyDetail(deal) });
+  }
+
+  m = p.match(/^\/api\/supply\/requests\/(\d+)$/);
+  if (m && method === 'PUT') {
+    const reqRow = supplyRequest(Number(m[1]));
+    if (!reqRow) return send(res, 404, { error: 'Заявка не найдена' });
+    const deal = await supplyDeal(reqRow.deal_id);
+    const code = supplyAccess(deal);
+    if (code) return send(res, code, { error: 'Нет доступа к снабжению этой сделки' });
+    if (!['draft','rejected'].includes(reqRow.status))
+      return send(res, 400, { error: 'Редактировать можно только черновик или отклонённую заявку' });
+    const b = await readBody(req);
+    const v = cleanSupplyItems(b.items);
+    if (v.error) return send(res, 400, { error: v.error });
+    db.prepare('DELETE FROM supply_request_items WHERE request_id=?').run(reqRow.id);
+    const ins = db.prepare(`INSERT INTO supply_request_items(request_id,budget_item_id,name,qty,unit,limit_price,due_date,comment)
+      VALUES(?,?,?,?,?,?,?,?)`);
+    for (const x of v.items) ins.run(reqRow.id, x.budget_item_id, x.name, x.qty, x.unit, x.limit_price, x.due_date, x.comment);
+    db.prepare('UPDATE supply_requests SET title=?, status=?, reject_reason=\'\', updated_by=?, updated_at=? WHERE id=?')
+      .run(str(b.title, 200) || reqRow.title, b.submit ? 'pending' : 'draft', user.login, now(), reqRow.id);
+    audit(user.login, 'update', 'supply_request', reqRow.id, `Заявка №${reqRow.id} по объекту «${deal.title}» отредактирована`);
+    if (b.submit) push.notifyAsync(recipients({ admins: adminLogins() }, user.login),
+      { title: deal.title, body: `Заявка на материалы №${reqRow.id} ждёт согласования · ${user.login}`,
+        url: `/?deal=${deal.id}`, tag: `supply-${reqRow.id}` });
+    return send(res, 200, supplyDetail(deal));
+  }
+
+  m = p.match(/^\/api\/supply\/requests\/(\d+)\/offers$/);
+  if (m && method === 'POST') {
+    const reqRow = supplyRequest(Number(m[1]));
+    if (!reqRow) return send(res, 404, { error: 'Заявка не найдена' });
+    const deal = await supplyDeal(reqRow.deal_id);
+    const code = supplyAccess(deal);
+    if (code) return send(res, code, { error: 'Нет доступа к снабжению этой сделки' });
+    if (!['approved','rfq','competitive'].includes(reqRow.status))
+      return send(res, 400, { error: 'Предложения поставщиков добавляют после согласования заявки' });
+    const b = await readBody(req, 16e6);
+    const supplier = db.prepare('SELECT * FROM suppliers WHERE id=? AND deleted_at IS NULL').get(Number(b.supplier_id));
+    if (!supplier) return send(res, 400, { error: 'Выберите поставщика из справочника' });
+    const v = cleanSupplyItems(b.items);
+    if (v.error) return send(res, 400, { error: v.error });
+    const reqItems = db.prepare('SELECT id FROM supply_request_items WHERE request_id=?').all(reqRow.id).map(x => x.id);
+    for (const x of v.items)
+      if (x.request_item_id && !reqItems.includes(x.request_item_id))
+        return send(res, 400, { error: 'Позиция предложения не относится к этой заявке' });
+    let fileId = null;
+    if (b.file && b.file.data_base64) {
+      const filename = str(b.file.filename, 200).replace(/[\\/]/g, '_');
+      const ext = (filename.split('.').pop() || '').toLowerCase();
+      if (!filename || !['pdf','doc','docx','xls','xlsx','jpg','jpeg','png','zip','txt','html'].includes(ext))
+        return send(res, 400, { error: 'Счёт поставщика: разрешены PDF, Word, Excel, фото, ZIP' });
+      const data = Buffer.from(String(b.file.data_base64), 'base64');
+      if (!data.length || data.length > 10 * 1024 * 1024) return send(res, 400, { error: 'Файл счёта пустой или больше 10 МБ' });
+      const fr = db.prepare(`INSERT INTO deal_files(deal_id,stage,filename,mime,size,data,uploaded_by,created_at)
+        VALUES(?,?,?,?,?,?,?,?)`).run(deal.id, deal.stage, filename, str(b.file.mime, 100), data.length, data, user.login, now());
+      fileId = Number(fr.lastInsertRowid);
+      audit(user.login, 'create', 'deal_file', fileId, `Счёт поставщика «${supplier.name}» «${filename}» к объекту «${deal.title}»`);
+    }
+    const r = db.prepare(`INSERT INTO supply_offers(request_id,supplier_id,delivery_cost,delivery_days,payment_terms,file_id,created_by,created_at,updated_at)
+      VALUES(?,?,?,?,?,?,?,?,?)`).run(reqRow.id, supplier.id, num(b.delivery_cost),
+      b.delivery_days === '' || b.delivery_days == null ? null : Math.round(num(b.delivery_days)),
+      str(b.payment_terms, 300), fileId, user.login, now(), now());
+    const offerId = Number(r.lastInsertRowid);
+    const ins = db.prepare(`INSERT INTO supply_offer_items(offer_id,request_item_id,name,qty,unit,price)
+      VALUES(?,?,?,?,?,?)`);
+    for (const x of v.items) ins.run(offerId, x.request_item_id, x.name, x.qty, x.unit, x.price);
+    if (reqRow.status !== 'competitive')
+      db.prepare("UPDATE supply_requests SET status='competitive', updated_by=?, updated_at=? WHERE id=?")
+        .run(user.login, now(), reqRow.id);
+    const total = offerTotal({ id: offerId, delivery_cost: num(b.delivery_cost) }).total;
+    audit(user.login, 'create', 'supply_offer', offerId,
+      `Предложение «${supplier.name}» по заявке №${reqRow.id} объекта «${deal.title}»: ${total.toLocaleString('ru-RU')} ₽ с доставкой`);
+    supplyEvent(deal, `Снабжение: предложение поставщика «${supplier.name}» по заявке №${reqRow.id} — ${total.toLocaleString('ru-RU')} ₽ с доставкой.`);
+    return send(res, 201, { id: offerId, ...supplyDetail(deal) });
+  }
+  m = p.match(/^\/api\/supply\/offers\/(\d+)$/);
+  if (m && method === 'DELETE') {
+    const offer = db.prepare(`SELECT o.*, r.deal_id, r.status AS req_status FROM supply_offers o
+      JOIN supply_requests r ON r.id=o.request_id WHERE o.id=? AND o.deleted_at IS NULL`).get(Number(m[1]));
+    if (!offer) return send(res, 404, { error: 'Предложение не найдено' });
+    const deal = await supplyDeal(offer.deal_id);
+    const code = supplyAccess(deal);
+    if (code) return send(res, code, { error: 'Нет доступа к снабжению этой сделки' });
+    if (!['approved','rfq','competitive'].includes(offer.req_status))
+      return send(res, 400, { error: 'Нельзя удалить предложение после выбора поставщика' });
+    db.prepare('UPDATE supply_offers SET deleted_at=? WHERE id=?').run(now(), offer.id);
+    audit(user.login, 'delete', 'supply_offer', offer.id, `Удалено предложение поставщика по заявке объекта «${deal.title}»`);
+    return send(res, 200, supplyDetail(deal));
+  }
+
+  m = p.match(/^\/api\/supply\/requests\/(\d+)\/action$/);
+  if (m && method === 'POST') {
+    const reqRow = supplyRequest(Number(m[1]));
+    if (!reqRow) return send(res, 404, { error: 'Заявка не найдена' });
+    const deal = await supplyDeal(reqRow.deal_id);
+    const code = supplyAccess(deal);
+    if (code) return send(res, code, { error: 'Нет доступа к снабжению этой сделки' });
+    const b = await readBody(req);
+    const action = str(b.action, 40);
+    const setStatus = (status, extra = '', params = []) =>
+      db.prepare(`UPDATE supply_requests SET status=?, updated_by=?, updated_at=? ${extra} WHERE id=?`)
+        .run(status, user.login, now(), ...params, reqRow.id);
+    const done = (text, pushTo, pushBody) => {
+      audit(user.login, 'update', 'supply_request', reqRow.id, `Заявка №${reqRow.id} объекта «${deal.title}»: ${text}`);
+      supplyEvent(deal, `Снабжение: заявка №${reqRow.id} — ${text}.`);
+      if (pushTo && pushTo.length) push.notifyAsync(pushTo,
+        { title: deal.title, body: pushBody, url: `/?deal=${deal.id}`, tag: `supply-${reqRow.id}` });
+      return send(res, 200, supplyDetail(deal));
+    };
+    if (action === 'submit') {
+      if (!['draft','rejected'].includes(reqRow.status)) return send(res, 400, { error: 'Отправить на согласование можно черновик или отклонённую заявку' });
+      setStatus('pending', ", reject_reason=''");
+      return done('отправлена на согласование', recipients({ admins: adminLogins() }, user.login),
+        `Заявка на материалы №${reqRow.id} ждёт согласования · ${user.login}`);
+    }
+    if (action === 'approve' || action === 'reject') {
+      /* Согласование — только admin: менеджер не согласовывает сам себе,
+         даже если он создатель сделки. */
+      if (user.role !== 'admin') return send(res, 403, { error: 'Согласовать заявку может только администратор' });
+      if (reqRow.status !== 'pending') return send(res, 400, { error: 'Заявка не на согласовании' });
+      if (action === 'reject') {
+        const reason = str(b.reason, 500);
+        if (!reason) return send(res, 400, { error: 'Укажите причину отклонения' });
+        setStatus('rejected', ', reject_reason=?', [reason]);
+        return done(`отклонена: ${reason}`, recipients({ creator: reqRow.created_by }, user.login),
+          `Заявка №${reqRow.id} отклонена: ${reason}`);
+      }
+      setStatus('approved', ', approved_by=?', [user.login]);
+      return done('согласована', recipients({ creator: reqRow.created_by }, user.login),
+        `Заявка №${reqRow.id} согласована, можно запрашивать КП у поставщиков`);
+    }
+    if (action === 'rfq') {
+      if (reqRow.status !== 'approved') return send(res, 400, { error: 'Запрос КП — после согласования заявки' });
+      setStatus('rfq');
+      return done('запрос КП поставщикам', null, '');
+    }
+    if (action === 'competitive') {
+      if (!['approved','rfq'].includes(reqRow.status)) return send(res, 400, { error: 'Конкурентный лист — после запроса КП' });
+      const n = db.prepare('SELECT COUNT(*) AS n FROM supply_offers WHERE request_id=? AND deleted_at IS NULL').get(reqRow.id).n;
+      if (!n) return send(res, 400, { error: 'Сначала добавьте хотя бы одно предложение поставщика' });
+      setStatus('competitive');
+      return done('конкурентный лист', null, '');
+    }
+    if (action === 'select_offer') {
+      if (!['rfq','competitive','approved'].includes(reqRow.status))
+        return send(res, 400, { error: 'Выбрать поставщика можно на этапе конкурентного листа' });
+      const offer = db.prepare(`SELECT o.*, s.name AS supplier_name FROM supply_offers o
+        JOIN suppliers s ON s.id=o.supplier_id WHERE o.id=? AND o.request_id=? AND o.deleted_at IS NULL`)
+        .get(Number(b.offer_id), reqRow.id);
+      if (!offer) return send(res, 400, { error: 'Предложение не найдено' });
+      setStatus('invoice_pending', ', selected_offer_id=?', [offer.id]);
+      const total = offerTotal(offer).total;
+      return done(`выбран поставщик «${offer.supplier_name}», счёт ${total.toLocaleString('ru-RU')} ₽ на согласовании`,
+        recipients({ admins: adminLogins() }, user.login),
+        `Счёт по заявке №${reqRow.id} ждёт согласования: «${offer.supplier_name}», ${total.toLocaleString('ru-RU')} ₽`);
+    }
+    if (action === 'approve_invoice') {
+      if (user.role !== 'admin') return send(res, 403, { error: 'Согласовать счёт может только администратор' });
+      if (reqRow.status !== 'invoice_pending' || !reqRow.selected_offer_id)
+        return send(res, 400, { error: 'Счёт не на согласовании' });
+      const detail = supplyDetail(deal);
+      const reqDetail = detail.requests.find(x => x.id === reqRow.id);
+      const offer = reqDetail.offers.find(o => o.id === reqRow.selected_offer_id);
+      const overItems = reqDetail.limit_total > 0 ? offer.goods - reqDetail.limit_total : 0;
+      const overBudget = detail.spent + offer.total - detail.budget;
+      if ((overItems > 0 || overBudget > 0) && !b.confirm_overrun)
+        return send(res, 400, { error: `Перерасход: ${overItems > 0 ? 'выше сметных цен на ' + Math.round(overItems).toLocaleString('ru-RU') + ' ₽; ' : ''}` +
+          `${overBudget > 0 ? 'выше бюджета объекта на ' + Math.round(overBudget).toLocaleString('ru-RU') + ' ₽; ' : ''}` +
+          'подтвердите перерасход отдельно', overrun: Math.max(overItems, overBudget) });
+      const paymentDate = str(b.payment_date, 32), deliveryDate = str(b.delivery_date, 32);
+      setStatus('to_pay', ', payment_date=?, delivery_date=?, overrun_confirmed=?',
+        [paymentDate, deliveryDate, b.confirm_overrun ? 1 : 0]);
+      const to = recipients({ participants: participantsOf(deal.id).map(x => x.login),
+        creator: deal.created_by, admins: adminLogins() }, user.login);
+      if (deliveryDate) {
+        const tomorrow = new Date(Date.now() + 864e5).toISOString().slice(0, 10);
+        if (deliveryDate === tomorrow && to.length)
+          push.notifyAsync(to, { title: deal.title, body: `Доставка по заявке №${reqRow.id} завтра (${deliveryDate})`,
+            url: `/?deal=${deal.id}`, tag: `supply-delivery-${reqRow.id}` });
+      }
+      return done(`счёт согласован, к оплате${paymentDate ? ' до ' + paymentDate : ''}${deliveryDate ? ', доставка ' + deliveryDate : ''}`,
+        to, `Счёт по заявке №${reqRow.id} согласован${paymentDate ? ', оплата до ' + paymentDate : ''}`);
+    }
+    if (action === 'schedule') {
+      if (!['to_pay','paid','delivery'].includes(reqRow.status))
+        return send(res, 400, { error: 'Даты оплаты и доставки ставят после согласования счёта' });
+      db.prepare('UPDATE supply_requests SET payment_date=?, delivery_date=?, updated_by=?, updated_at=? WHERE id=?')
+        .run(str(b.payment_date, 32) || reqRow.payment_date, str(b.delivery_date, 32) || reqRow.delivery_date,
+          user.login, now(), reqRow.id);
+      const deliveryDate = str(b.delivery_date, 32) || reqRow.delivery_date;
+      const tomorrow = new Date(Date.now() + 864e5).toISOString().slice(0, 10);
+      const to = recipients({ participants: participantsOf(deal.id).map(x => x.login),
+        creator: deal.created_by, admins: adminLogins() }, user.login);
+      if (deliveryDate === tomorrow && to.length)
+        push.notifyAsync(to, { title: deal.title, body: `Доставка по заявке №${reqRow.id} завтра (${deliveryDate})`,
+          url: `/?deal=${deal.id}`, tag: `supply-delivery-${reqRow.id}` });
+      return done('даты оплаты/доставки обновлены', null, '');
+    }
+    if (action === 'mark_paid') {
+      if (reqRow.status !== 'to_pay') return send(res, 400, { error: 'Оплатить можно заявку в статусе «к оплате»' });
+      setStatus('paid', ', paid_at=?', [today()]);
+      const to = recipients({ participants: participantsOf(deal.id).map(x => x.login),
+        creator: deal.created_by, admins: adminLogins() }, user.login);
+      return done('оплачена', to, `Заявка №${reqRow.id} оплачена`);
+    }
+    if (action === 'mark_delivery') {
+      if (!['paid','to_pay'].includes(reqRow.status)) return send(res, 400, { error: 'Доставка — после оплаты счёта' });
+      setStatus('delivery', ', delivery_date=COALESCE(NULLIF(delivery_date,\'\'), ?)', [str(b.delivery_date, 32) || today()]);
+      return done('доставка на объект', null, '');
+    }
+    if (action === 'mark_received') {
+      if (!['delivery','paid'].includes(reqRow.status)) return send(res, 400, { error: 'Принять можно доставленную заявку' });
+      setStatus('received', ', received_at=?', [today()]);
+      const to = recipients({ participants: participantsOf(deal.id).map(x => x.login),
+        creator: deal.created_by, admins: adminLogins() }, user.login);
+      return done('принята на объекте', to, `Материалы по заявке №${reqRow.id} приняты на объекте`);
+    }
+    if (action === 'cancel') {
+      if (['received','cancelled'].includes(reqRow.status)) return send(res, 400, { error: 'Заявку уже нельзя отменить' });
+      setStatus('cancelled');
+      return done('отменена', null, '');
+    }
+    return send(res, 400, { error: 'Неизвестное действие снабжения' });
+  }
+
   /* задачи */
   if (p === '/api/tasks' && method === 'POST') {
     const b = await readBody(req); const title = str(b.title, 300);
@@ -824,6 +1368,7 @@ async function api(req, res, url) {
       to_pending: deals.filter(d => d.to_pending)
         .map(d => ({ id: d.id, title: d.title, to_month_end: d.to_month_end, to_done_month: d.to_done_month })),
       stalled: deals.filter(d => d.stalled).map(d => ({ id: d.id, title: d.title, stage: d.stage, next_step: d.next_step, next_step_date: d.next_step_date })),
+      supply: supplySignals(user),
       prescriptions: deals.filter(d => d.prescription_deadline && d.stage !== 'done' && d.stage !== 'refusal')
         .sort((a,b) => a.prescription_deadline.localeCompare(b.prescription_deadline))
         .map(d => ({ id: d.id, title: d.title, deadline: d.prescription_deadline, overdue: d.prescription_deadline < today() })),

@@ -57,6 +57,7 @@ function render() {
   const todayStr = new Date().toISOString().slice(0,10);
   const tasksToday = S.tasks.filter(t => !t.done && t.due_date && t.due_date <= todayStr).length;
   const alerts = S.deals.filter(d => d.deadline_alert || d.to_pending);
+  const supplyAlerts = S.supply_signals || [];
   const toPending = S.deals.filter(d => d.to_pending).length;
   $('#app').innerHTML = `<div class="wrap">
     <header class="top glass">
@@ -83,10 +84,10 @@ function render() {
       <div class="stat glass"><div class="v">${tasksToday}</div><div class="l">задач на сегодня и просрочено</div></div>
       <div class="stat glass"><div class="v">${alerts.length}</div><div class="l">сроки договоров и ТО требуют внимания</div></div>
     </div>
-    ${alerts.length ? `<div class="list glass" id="alert-banner" style="margin-bottom:12px;cursor:pointer;border-color:rgba(255,90,90,.7)">
-      <b class="overdue">⚠ Требует внимания сегодня: ${alerts.length}</b>
-      <span class="muted">— сроки окончания работ по договорам${toPending ? ` и невыполненное ТО за месяц (${toPending})` : ''}. Нажмите, чтобы открыть аналитику.</span></div>` : ''}
-    <nav class="tabs">${[['funnel','Воронка','▦'],['clients','Клиенты','👥'],['tasks','Задачи','✓'],['analytics','Аналитика','◔'],['journal','Журнал','☰'],
+    ${(alerts.length || supplyAlerts.length) ? `<div class="list glass" id="alert-banner" style="margin-bottom:12px;cursor:pointer;border-color:rgba(255,90,90,.7)">
+      <b class="overdue">⚠ Требует внимания сегодня: ${alerts.length + supplyAlerts.length}</b>
+      <span class="muted">— сроки договоров${toPending ? `, невыполненное ТО (${toPending})` : ''}${supplyAlerts.length ? `, снабжение: ${supplyAlerts.map(x => esc(x.text)).join('; ')}` : ''}. Нажмите, чтобы открыть аналитику.</span></div>` : ''}
+    <nav class="tabs">${[['funnel','Воронка','▦'],['clients','Клиенты','👥'],['supply','Снабжение','🧰'],['tasks','Задачи','✓'],['analytics','Аналитика','◔'],['journal','Журнал','☰'],
       ...(me.role === 'admin' ? [['users','Пользователи','⚙']] : [])]
       .map(([k,l,ic]) => `<button data-tab="${k}" class="${tab===k?'active':''}"><span class="ic">${ic}</span>${l}</button>`).join('')}</nav>
     <div id="view"></div>
@@ -102,7 +103,7 @@ function render() {
   initPushUI();
   renderPresence();
   startHeartbeat();
-  ({ funnel: viewFunnel, clients: viewClients, tasks: viewTasks, analytics: viewAnalytics, journal: viewJournal, users: viewUsers })[tab]();
+  ({ funnel: viewFunnel, clients: viewClients, supply: viewSupply, tasks: viewTasks, analytics: viewAnalytics, journal: viewJournal, users: viewUsers })[tab]();
 }
 
 
@@ -324,7 +325,7 @@ async function dealCard(id) {
   const { deal: d, events, participants, can_chat, can_manage_participants } = await api('/api/deals/' + id);
   const NEXT_SVC = { 'Проектирование': ['Монтаж','монтаж','проектирования'], 'Монтаж': ['ТО','ТО','монтажа'] };
   const nextSvc = NEXT_SVC[d.service];
-  modal(`<div class="deal-tabs">${[['object','Объект'],['chat','Чат'],['docs','Документы']]
+  modal(`<div class="deal-tabs">${[['object','Объект'],['chat','Чат'],['docs','Документы'],['supply','Снабжение']]
       .map(([k,l]) => `<button data-dealtab="${k}" class="${dealTab===k?'active':''}">${l}</button>`).join('')}</div>
     <div class="deal-layout" data-active="${dealTab}">
     <div class="deal-left">
@@ -364,6 +365,7 @@ async function dealCard(id) {
       <button class="primary" id="d-kp">Сделать КП из сметы</button>
       <span class="muted">Загрузите расчёт Excel или Word — КП соберётся в согласованном дизайне и прикрепится к сделке, сумма обновится.</span></div>
 </section>
+    <section data-pane="supply"><div id="supply-pane"><h3 class="sec">Снабжение</h3><div class="muted">Загружаю снабжение…</div></div></section>
     <section data-pane="docs">    <h3 class="sec">Документы по стадиям</h3>
     <div class="muted">КП на стадии расчёта, договор на согласовании, счёт на аванс, КС-2/КС-3 и исполнительная при сдаче — каждый файл к своей стадии. До 10 МБ: PDF, Word, Excel, фото, ZIP, DWG.</div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0">
@@ -426,6 +428,7 @@ async function dealCard(id) {
     if (f) openViewer(f);
   });
   initChat(id, d, participants || [], can_chat, can_manage_participants);
+  initSupply(d);
   $('#d-kp').onclick = () => {
     const q = new URLSearchParams({ deal: d.id, client: clientName(d.client_id) || '',
       object: d.title || '', address: d.address || '' });
@@ -496,6 +499,481 @@ async function dealCard(id) {
     S = await api('/api/state'); dealCard(id);
   });
 }
+
+/* ---------- снабжение объекта ---------- */
+const SUPPLY_STATUS = { draft:'Черновик', pending:'На согласовании', approved:'Согласована',
+  rejected:'Отклонена', rfq:'Запрос КП', competitive:'Конкурентный лист',
+  invoice_pending:'Счёт на согласовании', to_pay:'К оплате', paid:'Оплачена',
+  delivery:'Доставка', received:'Принята', cancelled:'Отменена' };
+let supplyFilter = '', supplyQuery = '';
+const supplyBadge = st => `<span class="badge ${['pending','invoice_pending'].includes(st) ? 'gold' : st === 'rejected' || st === 'cancelled' ? 'red' : ''}">${SUPPLY_STATUS[st] || st}</span>`;
+const fileToBase64 = file => new Promise((resolve, reject) => {
+  const r = new FileReader();
+  r.onload = () => resolve(String(r.result).split(',')[1]);
+  r.onerror = reject; r.readAsDataURL(file);
+});
+/* Импорт сметы/счёта тем же подходом, что генератор КП: Excel через SheetJS,
+   Word .docx — свой парсер таблиц без библиотек (unzipEntry выше). */
+async function estimateRows(file) {
+  const name = file.name.toLowerCase();
+  const buf = await file.arrayBuffer();
+  if (name.endsWith('.docx')) {
+    const xml = new TextDecoder('utf-8').decode(await unzipEntry(buf, 'word/document.xml'));
+    const rows = [];
+    const tblRe = /<w:tbl>[\s\S]*?<\/w:tbl>/g; let m;
+    while ((m = tblRe.exec(xml)) !== null) {
+      const rowRe = /<w:tr(?:\s[^>]*)?>[\s\S]*?<\/w:tr>/g; let rm;
+      while ((rm = rowRe.exec(m[0])) !== null) {
+        const cells = [];
+        const cellRe = /<w:tc>[\s\S]*?<\/w:tc>/g; let cm;
+        while ((cm = cellRe.exec(rm[0])) !== null) cells.push(docxXmlText(cm[0]));
+        if (cells.length) rows.push(cells);
+      }
+    }
+    if (!rows.length) throw new Error('В Word-файле нет таблицы сметы');
+    return rows;
+  }
+  if (name.endsWith('.doc')) throw new Error('Старый формат .doc не поддерживается — сохраните как .docx или Excel');
+  await loadScript('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js');
+  const wb = XLSX.read(new Uint8Array(buf), { type: 'array' });
+  const rows = [];
+  for (const sheetName of wb.SheetNames)
+    rows.push(...XLSX.utils.sheet_to_json(wb.Sheets[sheetName], { header: 1, defval: '' }));
+  return rows;
+}
+const parseNumCell = v => {
+  if (typeof v === 'number') return v;
+  const n = Number(String(v ?? '').replace(/\s/g, '').replace(',', '.').replace(/[^\d.-]/g, ''));
+  return Number.isFinite(n) ? n : NaN;
+};
+/* Эвристика сметы: название — самая длинная текстовая ячейка, цена — последнее
+   число > 0, количество и единица — по заголовкам/значениям. Всё правится вручную. */
+function rowsToItems(rows) {
+  const items = [];
+  for (const row of rows || []) {
+    const cells = (row || []).map(c => String(c ?? '').trim());
+    const textCells = cells.filter(c => c && Number.isNaN(parseNumCell(c)) && c.length > 2);
+    if (!textCells.length) continue;
+    const name = textCells.sort((a, b) => b.length - a.length)[0];
+    if (/^(наименование|название|позиция|товар|материал|итого|всего|ндс)/i.test(name)) continue;
+    const nums = cells.map(parseNumCell).filter(n => Number.isFinite(n) && n > 0);
+    if (!nums.length) continue;
+    const unitCell = cells.find(c => /^(шт|м|м2|м²|м3|м³|кг|компл|упак|л|п\.?м\.?)$/i.test(c));
+    let qty = 1, price = nums[nums.length - 1];
+    if (nums.length >= 3) { qty = nums[nums.length - 3] || 1; price = nums[nums.length - 2]; }
+    else if (nums.length === 2) { qty = nums[0]; price = nums[1]; }
+    if (qty > 100000 || price <= 0) continue;
+    items.push({ name: name.slice(0, 300), qty, unit: unitCell || 'шт', price, limit_price: price });
+  }
+  return items.slice(0, 300);
+}
+const normItemName = s => String(s || '').toLowerCase().replace(/ё/g, 'е')
+  .replace(/[^a-zа-я0-9 ]/gi, ' ').split(/\s+/).filter(w => w.length > 2);
+function matchImported(imported, requestItems) {
+  return imported.map(x => {
+    const words = new Set(normItemName(x.name));
+    let best = null, bestScore = 0;
+    for (const ri of requestItems) {
+      const rw = normItemName(ri.name);
+      const score = rw.filter(w => words.has(w)).length / Math.max(1, Math.min(words.size, rw.length));
+      if (score > bestScore) { bestScore = score; best = ri; }
+    }
+    return { ...x, request_item_id: bestScore >= 0.34 && best ? best.id : null, match_score: bestScore };
+  });
+}
+async function supplyAction(reqId, body, dealId) {
+  try {
+    await api(`/api/supply/requests/${reqId}/action`, { method: 'POST', body });
+    S = await api('/api/state'); dealTab = 'supply'; dealCard(dealId);
+  } catch (e) {
+    if (e.message.includes('Перерасход') && confirm(e.message + '\n\nСогласовать счёт с перерасходом?'))
+      return supplyAction(reqId, { ...body, confirm_overrun: true }, dealId);
+    alert(e.message);
+  }
+}
+function itemsEditorHtml(items, prefix, withLimit) {
+  return `<div id="${prefix}-items">${items.map((x, i) => `<div class="supply-item-row" data-item-row>
+    <input data-f="name" value="${esc(x.name || '')}" placeholder="Название позиции">
+    <input data-f="qty" type="number" step="any" min="0" value="${esc(x.qty ?? 1)}" title="Количество">
+    <input data-f="unit" value="${esc(x.unit || 'шт')}" title="Единица">
+    <input data-f="${withLimit ? 'limit_price' : 'price'}" type="number" step="any" min="0"
+      value="${esc(withLimit ? (x.limit_price ?? '') : (x.price ?? ''))}" title="${withLimit ? 'Лимит цены, ₽' : 'Цена, ₽'}">
+    <button type="button" class="small danger" data-item-del>×</button></div>`).join('')}</div>
+    <button type="button" class="small" id="${prefix}-add">+ Позиция</button>`;
+}
+function bindItemsEditor(prefix, withLimit) {
+  const box = $('#' + prefix + '-items');
+  const bindDel = () => box.querySelectorAll('[data-item-del]').forEach(b => b.onclick = () => b.closest('[data-item-row]').remove());
+  bindDel();
+  $('#' + prefix + '-add').onclick = () => {
+    box.insertAdjacentHTML('beforeend', `<div class="supply-item-row" data-item-row>
+      <input data-f="name" placeholder="Название позиции"><input data-f="qty" type="number" step="any" value="1">
+      <input data-f="unit" value="шт"><input data-f="${withLimit ? 'limit_price' : 'price'}" type="number" step="any" placeholder="₽">
+      <button type="button" class="small danger" data-item-del>×</button></div>`);
+    bindDel();
+  };
+}
+function readItemsEditor(prefix, withLimit) {
+  return [...document.querySelectorAll(`#${prefix}-items [data-item-row]`)].map(row => {
+    const get = f => row.querySelector(`[data-f="${f}"]`).value;
+    return { name: get('name').trim(), qty: Number(get('qty')), unit: get('unit').trim() || 'шт',
+      [withLimit ? 'limit_price' : 'price']: Number(get(withLimit ? 'limit_price' : 'price')) || 0,
+      budget_item_id: row.dataset.budgetItemId ? Number(row.dataset.budgetItemId) : null,
+      request_item_id: row.dataset.requestItemId ? Number(row.dataset.requestItemId) : null };
+  }).filter(x => x.name);
+}
+function supplierForm(s = {}, backDealId = null) {
+  modal(`<h2>${s.id ? 'Поставщик' : 'Новый поставщик'}</h2><div class="grid2">
+    ${field('Название *', inp('sup-name', s.name))}
+    ${field('Контактное лицо', inp('sup-contact', s.contact))}
+    ${field('Телефон +7(XXX)XXX-XX-XX', inp('sup-phone', s.phone))}
+    ${field('Email', inp('sup-email', s.email, 'email'))}
+    ${field('Примечание', inp('sup-note', s.note))}
+  </div><div class="err" id="sup-err"></div>
+  <div style="display:flex;gap:10px;flex-wrap:wrap"><button class="primary" id="sup-save">Сохранить</button>
+  <button id="sup-cancel">Отмена</button></div>`);
+  const back = () => backDealId ? dealCard(backDealId) : (tab = 'supply', render());
+  $('#sup-cancel').onclick = back;
+  $('#sup-save').onclick = async () => {
+    try {
+      const body = { name: $('#sup-name').value, contact: $('#sup-contact').value,
+        phone: $('#sup-phone').value, email: $('#sup-email').value, note: $('#sup-note').value };
+      if (s.id) await api('/api/suppliers/' + s.id, { method: 'PUT', body });
+      else await api('/api/suppliers', { method: 'POST', body });
+      back();
+    } catch (e) { $('#sup-err').textContent = e.message; }
+  };
+}
+function budgetForm(deal, data) {
+  modal(`<h2>Бюджет снабжения объекта</h2>
+    <p class="muted">По умолчанию лимит — сумма сделки ${money(deal.amount)}. Укажите свой лимит закупок или оставьте пустым.</p>
+    ${field('Лимит бюджета, ₽', inp('bud-amount', data.budget_is_default ? '' : data.budget, 'number'))}
+    <h3 class="sec">Позиции сметы (лимиты цен)</h3>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+      <input type="file" id="bud-file" accept=".xlsx,.xls,.csv,.docx" style="flex:1;min-width:200px">
+      <button id="bud-import">Импорт из сметы Excel/Word</button>
+      <label style="display:flex;gap:6px;align-items:center;margin:0"><input type="checkbox" id="bud-replace" style="width:auto" ${data.budget_items.length ? 'checked' : ''}> заменить все позиции (снимите, чтобы добавить к существующим)</label>
+    </div>
+    <div id="bud-editor">${itemsEditorHtml(data.budget_items.length ? data.budget_items : [{ name: '', qty: 1, unit: 'шт', limit_price: '' }], 'bud', true)}</div>
+    <div class="err" id="bud-err"></div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap"><button class="primary" id="bud-save">Сохранить бюджет и позиции</button>
+    <button id="bud-cancel">Отмена</button></div>`, 'deal-modal');
+  bindItemsEditor('bud', true);
+  $('#bud-cancel').onclick = () => { dealTab = 'supply'; dealCard(deal.id); };
+  $('#bud-import').onclick = async () => {
+    const file = $('#bud-file').files[0];
+    if (!file) return alert('Выберите файл сметы Excel или Word');
+    try {
+      const items = rowsToItems(await estimateRows(file));
+      if (!items.length) throw new Error('Не нашёл позиций с ценами в файле — проверьте смету или заведите позиции вручную');
+      $('#bud-editor').innerHTML = itemsEditorHtml(items, 'bud', true);
+      bindItemsEditor('bud', true);
+      $('#bud-err').textContent = `Импортировано позиций: ${items.length}. Проверьте названия, количество и лимиты цен перед сохранением.`;
+    } catch (e) { $('#bud-err').textContent = e.message; }
+  };
+  $('#bud-save').onclick = async () => {
+    try {
+      await api(`/api/deals/${deal.id}/supply/budget`, { method: 'PUT',
+        body: { budget_amount: $('#bud-amount').value === '' ? null : Number($('#bud-amount').value) } });
+      const items = readItemsEditor('bud', true);
+      if (items.length) await api(`/api/deals/${deal.id}/supply/budget-items`, { method: 'POST',
+        body: { items, replace: $('#bud-replace').checked } });
+      S = await api('/api/state'); dealTab = 'supply'; dealCard(deal.id);
+    } catch (e) { $('#bud-err').textContent = e.message; }
+  };
+}
+function supplyRequestForm(deal, data, req = null) {
+  const items = req ? req.items : (data.budget_items.length
+    ? data.budget_items.map(x => ({ ...x, budget_item_id: x.id }))
+    : [{ name: '', qty: 1, unit: 'шт', limit_price: '' }]);
+  modal(`<h2>${req ? 'Заявка №' + req.id : 'Новая заявка на материалы'}</h2>
+    ${field('Название заявки', inp('sr-title', req ? req.title : 'Заявка на материалы'))}
+    <h3 class="sec">Позиции</h3>
+    <div class="muted">Название · количество · единица · лимит цены из сметы, ₽. Позиции подтянуты из бюджета объекта — оставьте нужные.</div>
+    <div id="sr-editor">${itemsEditorHtml(items, 'sr', true)}</div>
+    <div class="err" id="sr-err"></div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap">
+      <button class="primary" id="sr-submit">Отправить на согласование</button>
+      <button id="sr-draft">Сохранить черновик</button>
+      <button id="sr-cancel">Отмена</button></div>`, 'deal-modal');
+  [...document.querySelectorAll('#sr-items [data-item-row]')].forEach((row, i) => {
+    if (items[i] && items[i].budget_item_id) row.dataset.budgetItemId = items[i].budget_item_id;
+  });
+  bindItemsEditor('sr', true);
+  $('#sr-cancel').onclick = () => { dealTab = 'supply'; dealCard(deal.id); };
+  const save = async submit => {
+    try {
+      const body = { title: $('#sr-title').value, items: readItemsEditor('sr', true), submit };
+      if (req) await api(`/api/supply/requests/${req.id}`, { method: 'PUT', body });
+      else await api(`/api/deals/${deal.id}/supply/requests`, { method: 'POST', body });
+      S = await api('/api/state'); dealTab = 'supply'; dealCard(deal.id);
+    } catch (e) { $('#sr-err').textContent = e.message; }
+  };
+  $('#sr-submit').onclick = () => save(true);
+  $('#sr-draft').onclick = () => save(false);
+}
+function offerForm(deal, data, req) {
+  const items = req.items.map(x => ({ name: x.name, qty: x.qty, unit: x.unit, price: '', request_item_id: x.id }));
+  modal(`<h2>Предложение поставщика по заявке №${req.id}</h2>
+    <div class="grid2">
+    ${field('Поставщик *', sel('of-supplier', [['', '— выберите —'], ...data.suppliers.map(s => [s.id, s.name])], ''))}
+    ${field('Доставка, ₽', inp('of-delivery', 0, 'number'))}
+    ${field('Срок поставки, дней', inp('of-days', '', 'number'))}
+    ${field('Условия оплаты', inp('of-terms', '', 'text', 'placeholder="например: предоплата 50%, отсрочка 14 дней"'))}
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0">
+      <button id="of-new-supplier">+ Новый поставщик</button>
+      <input type="file" id="of-file" accept=".xlsx,.xls,.csv,.docx,.pdf,.jpg,.jpeg,.png" style="flex:1;min-width:200px">
+      <button id="of-import">Импорт счёта Excel/Word</button></div>
+    <div class="muted">Импорт сопоставит позиции счёта с заявкой по названию; сопоставление можно поправить вручную в колонке справа. Файл счёта прикрепится к документам сделки.</div>
+    <div id="of-editor"></div>
+    <div class="err" id="of-err"></div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap"><button class="primary" id="of-save">Добавить предложение</button>
+    <button id="of-cancel">Отмена</button></div>`, 'deal-modal');
+  const renderEditor = rows => {
+    $('#of-editor').innerHTML = `<div id="of-items">${rows.map(x => `<div class="supply-item-row offer" data-item-row data-request-item-id="${x.request_item_id || ''}">
+      <input data-f="name" value="${esc(x.name || '')}" placeholder="Название у поставщика">
+      <input data-f="qty" type="number" step="any" value="${esc(x.qty ?? 1)}" title="Количество">
+      <input data-f="unit" value="${esc(x.unit || 'шт')}" title="Единица">
+      <input data-f="price" type="number" step="any" value="${esc(x.price ?? '')}" title="Цена, ₽">
+      <select data-f="match" title="Позиция заявки"><option value="">— не сопоставлена —</option>
+        ${req.items.map(ri => `<option value="${ri.id}" ${ri.id === x.request_item_id ? 'selected' : ''}>${esc(ri.name)}</option>`).join('')}</select>
+      <button type="button" class="small danger" data-item-del>×</button></div>`).join('')}</div>
+      <button type="button" class="small" id="of-add">+ Позиция</button>`;
+    const bindDel = () => document.querySelectorAll('#of-items [data-item-del]').forEach(b =>
+      b.onclick = () => b.closest('[data-item-row]').remove());
+    bindDel();
+    $('#of-add').onclick = () => { renderEditor([...readOfferRows(), { name: '', qty: 1, unit: 'шт', price: '' }]); };
+  };
+  const readOfferRows = () => [...document.querySelectorAll('#of-items [data-item-row]')].map(row => {
+    const get = f => row.querySelector(`[data-f="${f}"]`).value;
+    return { name: get('name').trim(), qty: Number(get('qty')), unit: get('unit').trim() || 'шт',
+      price: Number(get('price')) || 0, request_item_id: get('match') ? Number(get('match')) : null };
+  }).filter(x => x.name);
+  renderEditor(items);
+  $('#of-cancel').onclick = () => { dealTab = 'supply'; dealCard(deal.id); };
+  $('#of-new-supplier').onclick = () => supplierForm({}, deal.id);
+  $('#of-import').onclick = async () => {
+    const file = $('#of-file').files[0];
+    if (!file) return alert('Выберите счёт Excel или Word');
+    try {
+      const imported = rowsToItems(await estimateRows(file));
+      if (!imported.length) throw new Error('Не нашёл позиций с ценами — введите цены вручную, файл всё равно прикрепится');
+      renderEditor(matchImported(imported, req.items));
+      $('#of-err').textContent = `Импортировано позиций: ${imported.length}. Проверьте сопоставление с заявкой и цены.`;
+    } catch (e) { $('#of-err').textContent = e.message; }
+  };
+  $('#of-save').onclick = async () => {
+    try {
+      if (!$('#of-supplier').value) throw new Error('Выберите поставщика');
+      const file = $('#of-file').files[0];
+      const body = { supplier_id: Number($('#of-supplier').value),
+        delivery_cost: Number($('#of-delivery').value) || 0,
+        delivery_days: $('#of-days').value, payment_terms: $('#of-terms').value,
+        items: readOfferRows() };
+      if (file) body.file = { filename: file.name, mime: file.type, data_base64: await fileToBase64(file) };
+      await api(`/api/supply/requests/${req.id}/offers`, { method: 'POST', body });
+      S = await api('/api/state'); dealTab = 'supply'; dealCard(deal.id);
+    } catch (e) { $('#of-err').textContent = e.message; }
+  };
+}
+function competitiveHtml(deal, data, req) {
+  if (!req.offers.length) return '';
+  const bestByItem = {};
+  for (const ri of req.items) {
+    const prices = req.offers.map(o => {
+      const oi = o.items.find(x => x.request_item_id === ri.id);
+      return oi ? oi.price : null;
+    }).filter(p => p != null && p > 0);
+    if (prices.length) bestByItem[ri.id] = Math.min(...prices);
+  }
+  return `<div class="supply-scroll"><table class="supply-table"><tr><th>Позиция заявки</th><th>Лимит сметы</th>
+    ${req.offers.map(o => `<th>${esc(o.supplier_name)}<br><span class="muted">${o.delivery_days != null ? o.delivery_days + ' дн. · ' : ''}${esc(o.payment_terms || '')}</span></th>`).join('')}</tr>
+    ${req.items.map(ri => `<tr><td>${esc(ri.name)}<br><span class="muted">${ri.qty} ${esc(ri.unit)}</span></td>
+      <td>${ri.limit_price ? money(ri.limit_price) : '—'}</td>
+      ${req.offers.map(o => {
+        const oi = o.items.find(x => x.request_item_id === ri.id);
+        if (!oi) return '<td class="muted">нет позиции</td>';
+        const cls = oi.price === bestByItem[ri.id] ? 'supply-best' : ri.limit_price && oi.price > ri.limit_price ? 'supply-over' : '';
+        return `<td class="${cls}">${money(oi.price)}<br><span class="muted">= ${money(oi.qty * oi.price)}</span></td>`;
+      }).join('')}</tr>`).join('')}
+    <tr><td><b>Товары</b></td><td>${req.limit_total ? money(req.limit_total) : '—'}</td>
+      ${req.offers.map(o => `<td><b>${money(o.goods)}</b>${req.limit_total ? `<br><span class="${o.goods > req.limit_total ? 'overdue' : 'supply-save'}">${o.goods > req.limit_total ? 'перерасход ' + money(o.goods - req.limit_total) : 'экономия ' + money(req.limit_total - o.goods)}</span>` : ''}</td>`).join('')}</tr>
+    <tr><td>Доставка</td><td>—</td>${req.offers.map(o => `<td>${money(o.delivery_cost)}</td>`).join('')}</tr>
+    <tr><td><b>Итого с доставкой</b></td><td>—</td>${req.offers.map(o => `<td><b>${money(o.total)}</b>
+      ${o.file_id ? `<br><a href="#" data-supply-file="${o.file_id}">📎 счёт</a>` : ''}
+      ${req.selected_offer_id === o.id ? '<br><span class="badge gold">выбран</span>' : ''}
+      ${['approved','rfq','competitive'].includes(req.status) ? `<br><button class="small primary" data-select-offer="${o.id}" data-req="${req.id}">Выбрать поставщика</button>
+        <button class="small danger" data-del-offer="${o.id}">удалить</button>` : ''}</td>`).join('')}</tr>
+    </table></div>`;
+}
+function supplyRequestHtml(deal, data, req) {
+  const btns = [];
+  if (['draft','rejected'].includes(req.status)) {
+    btns.push(`<button class="small primary" data-supply-action="submit" data-req="${req.id}">На согласование</button>`);
+    btns.push(`<button class="small" data-edit-request="${req.id}">Редактировать</button>`);
+  }
+  if (req.status === 'pending' && data.can_approve) {
+    btns.push(`<button class="small primary" data-supply-action="approve" data-req="${req.id}">Согласовать заявку</button>`);
+    btns.push(`<button class="small danger" data-supply-action="reject" data-req="${req.id}">Отклонить</button>`);
+  }
+  if (req.status === 'approved')
+    btns.push(`<button class="small primary" data-supply-action="rfq" data-req="${req.id}">Запросить КП у поставщиков</button>`);
+  if (['approved','rfq','competitive'].includes(req.status)) {
+    btns.push(`<button class="small primary" data-add-offer="${req.id}">+ Предложение поставщика</button>`);
+    const mailSuppliers = data.suppliers.filter(s => s.email);
+    if (mailSuppliers.length) btns.push(`<span class="muted">Запрос КП письмом (откроется ваша почта): ${mailSuppliers.map(s => {
+      const subject = encodeURIComponent(`Запрос КП: ${req.title} — ${deal.title}`);
+      const body = encodeURIComponent(`Здравствуйте!\n\nПросим коммерческое предложение по объекту «${deal.title}»${deal.address ? ' (' + deal.address + ')' : ''}:\n` +
+        req.items.map((x, i) => `${i + 1}. ${x.name} — ${x.qty} ${x.unit}`).join('\n') +
+        `\n\nНужны цены, срок поставки, стоимость доставки и условия оплаты. Счёт можно прислать в ответном письме.\n\nЛучСтрой Групп`);
+      return `<a href="mailto:${esc(s.email)}?subject=${subject}&body=${body}">${esc(s.name)}</a>`;
+    }).join(' · ')}</span>`);
+  }
+  if (req.status === 'invoice_pending' && data.can_approve)
+    btns.push(`<button class="small primary" data-approve-invoice="${req.id}">Согласовать счёт</button>`);
+  if (req.status === 'to_pay')
+    btns.push(`<button class="small primary" data-supply-action="mark_paid" data-req="${req.id}">Отметить оплачено</button>`);
+  if (['paid','to_pay'].includes(req.status))
+    btns.push(`<button class="small" data-supply-action="mark_delivery" data-req="${req.id}">Доставка</button>`);
+  if (['delivery','paid'].includes(req.status))
+    btns.push(`<button class="small primary" data-supply-action="mark_received" data-req="${req.id}">Принято на объекте</button>`);
+  if (!['received','cancelled'].includes(req.status))
+    btns.push(`<button class="small danger" data-supply-action="cancel" data-req="${req.id}">Отменить</button>`);
+  return `<div class="supply-req">
+    <div class="row" style="border:none;padding-bottom:2px"><b>Заявка №${req.id} · ${esc(req.title)}</b>${supplyBadge(req.status)}
+      <span class="muted">${esc(req.created_by)} · ${new Date(req.created_at).toLocaleDateString('ru-RU')}
+      ${req.limit_total ? '· лимит сметы ' + money(req.limit_total) : ''}
+      ${req.payment_date ? '· оплата до ' + req.payment_date : ''}${req.delivery_date ? '· доставка ' + req.delivery_date : ''}
+      ${req.paid_at ? '· оплачено ' + req.paid_at : ''}${req.received_at ? '· принято ' + req.received_at : ''}</span></div>
+    ${req.status === 'rejected' && req.reject_reason ? `<div class="overdue">Отклонена: ${esc(req.reject_reason)}</div>` : ''}
+    <div class="muted">${req.items.map(x => `${esc(x.name)} — ${x.qty} ${esc(x.unit)}${x.limit_price ? ' · лимит ' + money(x.limit_price) : ''}`).join('<br>')}</div>
+    ${competitiveHtml(deal, data, req)}
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">${btns.join('')}</div>
+  </div>`;
+}
+async function initSupply(deal) {
+  const box = $('#supply-pane');
+  if (!box) return;
+  let data;
+  try { data = await api(`/api/deals/${deal.id}/supply`); }
+  catch (e) {
+    box.innerHTML = `<h3 class="sec">Снабжение</h3><div class="muted">${esc(e.message)}</div>`;
+    return;
+  }
+  const pct = data.budget > 0 ? Math.min(100, Math.round(data.spent / data.budget * 100)) : 0;
+  const calendar = data.requests.filter(r => r.payment_date || r.delivery_date)
+    .flatMap(r => [
+      ...(r.payment_date && r.status === 'to_pay' ? [{ date: r.payment_date, text: `Оплата по заявке №${r.id}` }] : []),
+      ...(r.delivery_date && ['to_pay','paid','delivery'].includes(r.status) ? [{ date: r.delivery_date, text: `Доставка по заявке №${r.id}` }] : []),
+    ]).sort((a, b) => a.date.localeCompare(b.date));
+  box.innerHTML = `<h3 class="sec">Снабжение</h3>
+    <div class="supply-budget">
+      <div><span class="muted">Бюджет объекта${data.budget_is_default ? ' (сумма сделки)' : ''}</span><br><b>${money(data.budget)}</b></div>
+      <div><span class="muted">Закуплено по согласованным счетам</span><br><b>${money(data.spent)}</b></div>
+      <div><span class="muted">Остаток</span><br><b class="${data.remaining < 0 ? 'overdue' : ''}">${money(data.remaining)}</b></div>
+      <div><span class="muted">Экономия против сметы</span><br><b class="${data.savings < 0 ? 'overdue' : 'supply-save'}">${money(data.savings)}</b></div>
+    </div>
+    <div class="supply-progress"><i style="width:${pct}%" class="${data.overrun ? 'over' : ''}"></i></div>
+    ${data.overrun ? `<div class="overdue">Перерасход бюджета снабжения: ${money(data.overrun)}</div>` : ''}
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0">
+      <button class="primary" id="supply-new-request">+ Заявка на материалы</button>
+      <button id="supply-budget-edit">Бюджет и смета</button>
+      <button id="supply-new-supplier">+ Поставщик</button>
+    </div>
+    ${data.budget_items.length ? `<div class="muted">Позиции сметы: ${data.budget_items.map(x =>
+      `${esc(x.name)} — ${x.qty} ${esc(x.unit)} · лимит ${money(x.limit_price)}`).join('<br>')}</div>` : '<div class="muted">Позиций сметы пока нет: импортируйте смету Excel/Word в «Бюджет и смета» — лимиты цен подтянутся в заявки и конкурентный лист.</div>'}
+    ${calendar.length ? `<h3 class="sec">Календарь оплат и доставок</h3>${calendar.map(c =>
+      `<div class="row"><span style="flex:1">${esc(c.text)}</span><b>${c.date}</b></div>`).join('')}` : ''}
+    <h3 class="sec">Заявки на материалы</h3>
+    ${data.requests.map(r => supplyRequestHtml(deal, data, r)).join('') || '<div class="muted">Заявок пока нет</div>'}`;
+  $('#supply-new-request').onclick = () => supplyRequestForm(deal, data);
+  $('#supply-budget-edit').onclick = () => budgetForm(deal, data);
+  $('#supply-new-supplier').onclick = () => supplierForm({}, deal.id);
+  box.querySelectorAll('[data-edit-request]').forEach(b => b.onclick = () =>
+    supplyRequestForm(deal, data, data.requests.find(r => r.id === Number(b.dataset.editRequest))));
+  box.querySelectorAll('[data-add-offer]').forEach(b => b.onclick = () =>
+    offerForm(deal, data, data.requests.find(r => r.id === Number(b.dataset.addOffer))));
+  box.querySelectorAll('[data-supply-action]').forEach(b => b.onclick = () => {
+    const action = b.dataset.supplyAction;
+    if (action === 'reject') {
+      const reason = prompt('Причина отклонения заявки:');
+      if (!reason) return;
+      return supplyAction(Number(b.dataset.req), { action, reason }, deal.id);
+    }
+    if (action === 'cancel' && !confirm('Отменить заявку?')) return;
+    supplyAction(Number(b.dataset.req), { action }, deal.id);
+  });
+  box.querySelectorAll('[data-select-offer]').forEach(b => b.onclick = () =>
+    supplyAction(Number(b.dataset.req), { action: 'select_offer', offer_id: Number(b.dataset.selectOffer) }, deal.id));
+  box.querySelectorAll('[data-del-offer]').forEach(b => b.onclick = async () => {
+    if (!confirm('Удалить предложение поставщика?')) return;
+    await api(`/api/supply/offers/${b.dataset.delOffer}`, { method: 'DELETE' });
+    dealTab = 'supply'; dealCard(deal.id);
+  });
+  box.querySelectorAll('[data-approve-invoice]').forEach(b => b.onclick = () => {
+    const payment_date = prompt('Плановая дата оплаты (ГГГГ-ММ-ДД), можно пусто:', new Date().toISOString().slice(0, 10)) || '';
+    const delivery_date = prompt('Плановая дата доставки (ГГГГ-ММ-ДД), можно пусто:', '') || '';
+    supplyAction(Number(b.dataset.approveInvoice), { action: 'approve_invoice', payment_date, delivery_date }, deal.id);
+  });
+  box.querySelectorAll('[data-supply-file]').forEach(el => el.onclick = e => {
+    e.preventDefault();
+    const f = (S.files || []).find(x => x.id === Number(el.dataset.supplyFile));
+    if (f) openViewer(f); else alert('Файл счёта прикреплён к документам сделки — обновите карточку');
+  });
+}
+async function viewSupply() {
+  const data = await api('/api/supply');
+  const q = supplyQuery.toLowerCase();
+  const list = data.requests.filter(r => (!supplyFilter || r.status === supplyFilter) &&
+    (!q || [r.deal_title, r.title, r.created_by].join(' ').toLowerCase().includes(q)));
+  const calendar = data.requests.flatMap(r => [
+    ...(r.payment_date && r.status === 'to_pay' ? [{ date: r.payment_date, text: `Оплата · заявка №${r.id} · ${r.deal_title}`, deal_id: r.deal_id }] : []),
+    ...(r.delivery_date && ['to_pay','paid','delivery'].includes(r.status) ? [{ date: r.delivery_date, text: `Доставка · заявка №${r.id} · ${r.deal_title}`, deal_id: r.deal_id }] : []),
+  ]).sort((a, b) => a.date.localeCompare(b.date));
+  $('#view').innerHTML = `<div class="list glass"><h2>Снабжение</h2>
+    <div class="supply-budget">
+      <div><span class="muted">Заявок</span><br><b>${data.summary.total}</b></div>
+      <div><span class="muted">Закуплено по согласованным счетам</span><br><b>${money(data.summary.spent)}</b></div>
+      <div><span class="muted">Экономия против сметы</span><br><b class="${data.summary.savings < 0 ? 'overdue' : 'supply-save'}">${money(data.summary.savings)}</b></div>
+      <div><span class="muted">Ждут согласования</span><br><b>${(data.summary.by_status.pending || 0) + (data.summary.by_status.invoice_pending || 0)}</b></div>
+    </div>
+    <div class="toolbar">
+      <input id="supply-q" placeholder="Поиск по объекту или заявке" value="${esc(supplyQuery)}" style="flex:1;min-width:200px">
+      <select id="supply-status"><option value="">Все статусы</option>
+        ${Object.entries(SUPPLY_STATUS).map(([k, l]) => `<option value="${k}" ${supplyFilter === k ? 'selected' : ''}>${l} (${data.summary.by_status[k] || 0})</option>`).join('')}</select>
+      <button class="primary" id="supply-add-supplier">+ Поставщик</button>
+    </div>
+    ${list.map(r => `<div class="row" data-supply-deal="${r.deal_id}" style="cursor:pointer">
+      <span style="flex:1"><b>Заявка №${r.id} · ${esc(r.title)}</b><br>
+      <span class="muted">${esc(r.deal_title)} · позиций ${r.items_count} · предложений ${r.offers_count}
+      ${r.limit_total ? '· лимит сметы ' + money(r.limit_total) : ''}
+      ${r.selected_total != null ? '· выбранный счёт ' + money(r.selected_total) : ''}
+      ${r.payment_date ? '· оплата до ' + r.payment_date : ''}${r.delivery_date ? '· доставка ' + r.delivery_date : ''}</span></span>
+      ${supplyBadge(r.status)}</div>`).join('') || '<div class="muted">Заявок нет. Откройте объект и создайте заявку во вкладке «Снабжение».</div>'}
+    ${calendar.length ? `<h3 class="sec">Календарь оплат и доставок</h3>${calendar.map(c =>
+      `<div class="row" data-supply-deal="${c.deal_id}" style="cursor:pointer"><span style="flex:1">${esc(c.text)}</span><b>${c.date}</b></div>`).join('')}` : ''}
+    <h3 class="sec">Поставщики</h3>
+    ${data.suppliers.map(s => `<div class="row"><span style="flex:1"><b>${esc(s.name)}</b>
+      <span class="muted">${esc(s.contact || '')}${s.phone ? ' · ' + esc(s.phone) : ''}${s.email ? ' · ' + esc(s.email) : ''}${s.note ? ' · ' + esc(s.note) : ''}</span></span>
+      <button class="small" data-supplier-edit="${s.id}">Изменить</button>
+      ${me.role === 'admin' ? `<button class="small danger" data-supplier-del="${s.id}">Удалить</button>` : ''}</div>`).join('')
+      || '<div class="muted">Поставщиков пока нет</div>'}
+  </div>`;
+  $('#supply-q').oninput = e => { supplyQuery = e.target.value; const pos = e.target.selectionStart;
+    viewSupply().then(() => { const i = $('#supply-q'); i.focus(); i.setSelectionRange(pos, pos); }); };
+  $('#supply-status').onchange = e => { supplyFilter = e.target.value; viewSupply(); };
+  $('#supply-add-supplier').onclick = () => supplierForm();
+  document.querySelectorAll('[data-supply-deal]').forEach(el => el.onclick = () => { dealTab = 'supply'; dealCard(Number(el.dataset.supplyDeal)); });
+  document.querySelectorAll('[data-supplier-edit]').forEach(b => b.onclick = () =>
+    supplierForm(data.suppliers.find(s => s.id === Number(b.dataset.supplierEdit))));
+  document.querySelectorAll('[data-supplier-del]').forEach(b => b.onclick = async () => {
+    if (!confirm('Удалить поставщика?')) return;
+    await api('/api/suppliers/' + b.dataset.supplierDel, { method: 'DELETE' });
+    viewSupply();
+  });
+}
+
 
 function viewClients() {
   const q = clientQuery.toLowerCase();
@@ -660,6 +1138,7 @@ async function viewAnalytics() {
     text: `ТО за месяц не выполнено: «${d.title}» — выполнить до ${d.to_month_end}` });
   for (const d of (a.debts || [])) signals.push({ tone: 'red', text: `Долг клиента ${money(d.debt)}: «${d.title}»` });
   for (const d of (a.stalled || [])) signals.push({ tone: 'gold', text: `Завис объект: «${d.title}» (${STAGE_LABELS[d.stage]})` });
+  for (const x of ((a.supply || {}).signals || [])) signals.push({ tone: x.tone, text: x.text });
   for (const d of (a.prescriptions || []).filter(x => x.overdue)) signals.push({ tone: 'red',
     text: `Предписание МЧС просрочено: «${d.title}» — срок был ${d.deadline}` });
 
@@ -759,6 +1238,12 @@ async function viewAnalytics() {
       <section class="j-panel glass"><h2>Деньги по месяцам</h2>
         <div class="muted">Договоры (оранжевый) и оплачено (голубой), по дате заключения</div>
         <div class="j-chart">${moneyHtml}</div></section>
+      <section class="j-panel glass"><h2>Снабжение</h2>
+        <div class="row"><span style="flex:1">Закуплено по согласованным счетам</span><b class="j-num">${money((a.supply || {}).spent)}</b></div>
+        <div class="row"><span style="flex:1">Экономия против сметы</span><b class="j-num">${money((a.supply || {}).savings)}</b></div>
+        ${Object.entries((a.supply || {}).by_status || {}).map(([k, v]) =>
+          `<div class="row"><span style="flex:1">${SUPPLY_STATUS[k] || k}</span><b class="j-num">${v}</b></div>`).join('') || '<div class="muted">Заявок снабжения пока нет</div>'}
+      </section>
       <section class="j-panel glass"><h2>Источники заявок</h2>${counts(a.sources)}</section>
       <section class="j-panel glass"><h2>Причины отказа</h2>${counts(a.refusals)}</section>
     </div></div>`;
