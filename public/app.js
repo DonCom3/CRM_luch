@@ -219,12 +219,13 @@ function startHeartbeat() {
 }
 
 function viewFunnel() {
-  const deals = S.deals.filter(d => (!filterService || d.service === filterService) && (!onlyStalled || d.stalled));
+  const deals = S.deals.filter(d => (!filterService || (filterService === '__none__' ? !d.service : d.service === filterService)) && (!onlyStalled || d.stalled));
   $('#view').innerHTML = `
     <div class="toolbar">
       <button class="primary" id="new-deal">+ Новый объект</button>
       <select id="f-service"><option value="">Все услуги</option>
-        ${S.meta.services.map(s => `<option ${s===filterService?'selected':''}>${esc(s)}</option>`).join('')}</select>
+        ${S.meta.services.map(s => `<option ${s===filterService?'selected':''}>${esc(s)}</option>`).join('')}
+        <option value="__none__" ${filterService==='__none__'?'selected':''}>Без услуги</option></select>
       <label style="margin:0"><input type="checkbox" id="f-stalled" style="width:auto" ${onlyStalled?'checked':''}> Только зависшие</label>
     </div>
     <div class="stage-chips">${S.meta.stages.map(stage =>
@@ -235,7 +236,7 @@ function viewFunnel() {
       ${col.map(d => `<div class="card glass ${d.stalled?'stalled':''}" data-deal="${d.id}">
         <div class="t">${esc(d.title)}${d.unread ? `<span class="unread-badge" title="Непрочитанные сообщения в чате объекта">${d.unread}</span>` : ''}</div>
         <div class="m">${esc(clientName(d.client_id))}</div>
-        <div class="m">${d.service ? `<span class="badge">${esc(d.service)}</span>` : ''}${d.stalled ? '<span class="badge red">завис</span>' : ''}
+        <div class="m">${d.service ? `<span class="badge">${esc(d.service)}</span>` : '<span class="badge red">услуга не указана</span>'}${d.stalled ? '<span class="badge red">завис</span>' : ''}
         ${d.deadline_alert==='overdue' ? '<span class="badge red">срок договора истёк — нужно ДС</span>' : ''}
         ${d.deadline_alert==='soon' ? `<span class="badge gold">до конца договора ${d.days_left} дн.</span>` : ''}
         ${d.deadline_alert==='no_date' ? '<span class="badge gold">нет даты окончания договора</span>' : ''}
@@ -270,7 +271,7 @@ function dealForm(d = {}) {
     ${field('Название объекта *', inp('f-title', d.title))}
     ${field('Клиент', sel('f-client', [['','— не выбран —'], ...S.clients.map(c => [c.id, c.name])], d.client_id))}
     ${field('Стадия', sel('f-stage', S.meta.stages.map(s => [s, STAGE_LABELS[s]]), d.stage || 'new'))}
-    ${field('Услуга', sel('f-service', [['','—'], ...S.meta.services.map(s => [s,s])], d.service))}
+    ${field('Услуга *', sel('f-service', [['','— выберите услугу —'], ...S.meta.services.map(s => [s,s])], d.service))}
     ${field('Адрес объекта', inp('f-address', d.address))}
     ${field('Площадь, м²', inp('f-area', d.area, 'number'))}
     ${field('Сумма сделки, ₽', inp('f-amount', d.amount, 'number'))}
@@ -293,6 +294,12 @@ function dealForm(d = {}) {
     <button id="f-cancel">Отмена</button></div>`);
   $('#f-cancel').onclick = closeModal;
   $('#f-save').onclick = async () => {
+    if (!$('#f-service').value) {
+      $('#f-err').textContent = 'Укажите услугу объекта — без неё объект не попадёт в фильтры и аналитику.';
+      $('#f-service').focus();
+      $('#f-service').style.borderColor = 'rgba(255,90,80,.9)';
+      return;
+    }
     const body = { title:$('#f-title').value, client_id:$('#f-client').value || null,
       stage:$('#f-stage').value, service:$('#f-service').value, address:$('#f-address').value,
       area:$('#f-area').value, amount:$('#f-amount').value, source:$('#f-source').value,

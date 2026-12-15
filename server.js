@@ -282,6 +282,10 @@ function validateDeal(b, existing = {}) {
   if (b.client_id !== undefined) d.client_id = b.client_id ? Number(b.client_id) : null;
   if (b.stage !== undefined) { if (!STAGES.includes(b.stage)) return { error: 'Неизвестная стадия' }; d.stage = b.stage; }
   if (b.service !== undefined) d.service = SERVICES.includes(b.service) ? b.service : '';
+  /* Услуга обязательна: без неё объект теряется в фильтрах и аналитике.
+     Существующие сделки без услуги сохранятся только после выбора услуги. */
+  if (!SERVICES.includes(d.service))
+    return { error: 'Укажите услугу объекта (Проектирование, Монтаж, ТО и т.д.) — без услуги объект не попадёт в фильтры и аналитику' };
   for (const f of ['address','next_payment_date','prescription_deadline','prescription_note','next_step','next_step_date','refusal_reason','contract_date','contract_end_date'])
     if (b[f] !== undefined) d[f] = str(b[f]);
   if (b.source !== undefined) d.source = SOURCES.includes(b.source) ? b.source : '';

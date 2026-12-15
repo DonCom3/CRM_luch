@@ -220,6 +220,25 @@ async function e2e() {
     assert(pres2.Lyutyy123.online === false && pres2.KVV123.online === true,
       'нет heartbeat 10 минут — офлайн, остальные онлайн');
 
+    /* услуга обязательна при создании и редактировании */
+    r = await req('Vilkov123', '/api/deals', { method: 'POST', body: { title: 'Без услуги', stage: 'new' } });
+    assert(r.status === 400 && /услуг/i.test(r.data.error), 'объект без услуги создать нельзя');
+    r = await req('Vilkov123', '/api/deals', { method: 'POST',
+      body: { title: 'Левая услуга', stage: 'new', service: 'Что-то' } });
+    assert(r.status === 400, 'объект с неизвестной услугой создать нельзя');
+    /* старая сделка без услуги (как «Мезонин»): редактируется только с выбором услуги */
+    const db3 = new DatabaseSync(path.join(tmp, 'crm.db'));
+    const legacy = db3.prepare(`INSERT INTO deals(title,stage,service,created_by,updated_by,created_at,updated_at)
+      VALUES('Мезонин легаси','contract','', 'KVV123','KVV123',?,?)`).run(new Date().toISOString(), new Date().toISOString());
+    db3.close();
+    const legacyId = Number(legacy.lastInsertRowid);
+    r = await req('KVV123', `/api/deals/${legacyId}`, { method: 'PUT', body: { title: 'Мезонин легаси 2' } });
+    assert(r.status === 400 && /услуг/i.test(r.data.error), 'старую сделку без услуги сохранить нельзя');
+    r = await req('KVV123', `/api/deals/${legacyId}`, { method: 'PUT', body: { service: 'Монтаж' } });
+    assert(r.status === 200, 'с выбранной услугой старая сделка сохраняется');
+    r = await req('KVV123', '/api/state');
+    assert(r.data.deals.find(d => d.id === legacyId).service === 'Монтаж', 'услуга записалась в сделку');
+
     console.log('\nPUSH TEST PASSED');
   } finally {
     srv.kill();
