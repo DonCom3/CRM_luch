@@ -493,8 +493,8 @@ async function api(req, res, url) {
     const filename = str(b.filename, 200).replace(/[\\/]/g, '_');
     if (!filename || !b.data_base64) return send(res, 400, { error: 'Не выбран файл' });
     const ext = (filename.split('.').pop() || '').toLowerCase();
-    const allowed = ['pdf','doc','docx','xls','xlsx','jpg','jpeg','png','zip','dwg','txt'];
-    if (!allowed.includes(ext)) return send(res, 400, { error: 'Такой тип файла нельзя: разрешены PDF, Word, Excel, фото, ZIP, DWG' });
+    const allowed = ['pdf','doc','docx','xls','xlsx','jpg','jpeg','png','zip','dwg','txt','html'];
+    if (!allowed.includes(ext)) return send(res, 400, { error: 'Такой тип файла нельзя: разрешены PDF, Word, Excel, фото, ZIP, DWG, HTML' });
     const data = Buffer.from(String(b.data_base64), 'base64');
     if (!data.length) return send(res, 400, { error: 'Файл пустой' });
     if (data.length > 10 * 1024 * 1024) return send(res, 400, { error: 'Файл больше 10 МБ' });
@@ -520,6 +520,40 @@ async function api(req, res, url) {
     db.prepare('UPDATE deal_files SET deleted_at=? WHERE id=?').run(now(), f.id);
     audit(user.login, 'delete', 'deal_file', f.id, `Удалён документ «${f.filename}»`);
     return send(res, 200, { ok: true });
+  }
+
+  /* результат генератора КП: файл в документы стадии «КП и смета»,
+     сумма сделки = итог сметы, стадия не раньше «КП и смета», умная ссылка в историю */
+  m = p.match(/^\/api\/deals\/(\d+)\/kp-result$/);
+  if (m && method === 'POST') {
+    const id = Number(m[1]);
+    const deal = db.prepare('SELECT * FROM deals WHERE id=? AND deleted_at IS NULL').get(id);
+    if (!deal) return send(res, 404, { error: 'Объект не найден' });
+    const b = await readBody(req, 16e6);
+    const filename = str(b.filename, 200).replace(/[\\/]/g, '_');
+    if (!filename.toLowerCase().endsWith('.html') || !b.data_base64)
+      return send(res, 400, { error: 'Нужно КП в формате HTML из генератора' });
+    const data = Buffer.from(String(b.data_base64), 'base64');
+    if (!data.length) return send(res, 400, { error: 'Файл КП пустой' });
+    if (data.length > 10 * 1024 * 1024) return send(res, 400, { error: 'Файл КП больше 10 МБ' });
+    const total = num(b.total);
+    const smartUrl = str(b.smart_url, 20000);
+    if (smartUrl && !/^https:\/\//.test(smartUrl))
+      return send(res, 400, { error: 'Умная ссылка должна начинаться с https://' });
+    const stage = STAGES.indexOf(deal.stage) < STAGES.indexOf('proposal') ? 'proposal' : deal.stage;
+    const r = db.prepare(`INSERT INTO deal_files(deal_id,stage,filename,mime,size,data,uploaded_by,created_at)
+      VALUES(?,?,?,?,?,?,?,?)`).run(id, 'proposal', filename, 'text/html', data.length, data, user.login, now());
+    db.prepare('UPDATE deals SET amount=?, stage=?, updated_by=?, updated_at=? WHERE id=?')
+      .run(total || deal.amount, stage, user.login, now(), id);
+    const moneyTxt = (total || deal.amount).toLocaleString('ru-RU') + ' ₽';
+    const text = `Сделано КП из сметы: «${filename}», итого ${moneyTxt}. Файл прикреплён к стадии «КП и смета».` +
+      (smartUrl ? `\nУмная ссылка клиенту: ${smartUrl}` : '');
+    db.prepare('INSERT INTO deal_events(deal_id,kind,text,created_by,created_at) VALUES(?,?,?,?,?)')
+      .run(id, 'comment', text, user.login, now());
+    audit(user.login, 'create', 'deal_file', Number(r.lastInsertRowid),
+      `К объекту «${deal.title}» прикреплено КП из генератора «${filename}», итого ${moneyTxt}` +
+      (smartUrl ? ', умная ссылка сохранена в истории' : ''));
+    return send(res, 201, { id: Number(r.lastInsertRowid), amount: total || deal.amount, stage });
   }
 
   /* задачи */

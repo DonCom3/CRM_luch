@@ -219,6 +219,10 @@ async function dealCard(id) {
     <h3 class="sec">Предписание МЧС</h3>
     <div>${d.prescription_deadline ? 'Срок: ' + d.prescription_deadline + (d.prescription_note ? ' · ' + esc(d.prescription_note) : '') : 'Нет предписания'}</div>
     ${d.stage === 'refusal' ? `<h3 class="sec">Причина отказа</h3><div>${esc(d.refusal_reason)}</div>` : ''}
+    <h3 class="sec">Коммерческое предложение</h3>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+      <button class="primary" id="d-kp">Сделать КП из сметы</button>
+      <span class="muted">Загрузите расчёт Excel или Word — КП соберётся в согласованном дизайне и прикрепится к сделке, сумма обновится.</span></div>
     <h3 class="sec">Документы по стадиям</h3>
     <div class="muted">КП на стадии расчёта, договор на согласовании, счёт на аванс, КС-2/КС-3 и исполнительная при сдаче — каждый файл к своей стадии. До 10 МБ: PDF, Word, Excel, фото, ZIP, DWG.</div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0">
@@ -250,6 +254,11 @@ async function dealCard(id) {
       <button class="primary" id="d-edit">Редактировать</button>
       ${nextSvc ? `<button class="primary" id="d-next">Предложить ${nextSvc[1]} → новая сделка</button>` : ''}
       <button id="d-close">Закрыть</button></div>`);
+  $('#d-kp').onclick = () => {
+    const q = new URLSearchParams({ deal: d.id, client: clientName(d.client_id) || '',
+      object: d.title || '', address: d.address || '' });
+    location.href = '/kp-generator.html?' + q.toString();
+  };
   $('#d-close').onclick = closeModal;
   $('#d-edit').onclick = () => dealForm(d);
   const nextBtn = $('#d-next');
@@ -616,6 +625,14 @@ async function viewUsers() {
 (async () => {
   try {
     me = await api('/api/me');
-    if (me.must_change) renderAuth('', true); else await load();
+    if (me.must_change) renderAuth('', true);
+    else {
+      await load();
+      const backDeal = Number(new URLSearchParams(location.search).get('deal') || 0);
+      if (backDeal && S.deals.some(d => d.id === backDeal)) {
+        history.replaceState(null, '', '/');
+        dealCard(backDeal);
+      }
+    }
   } catch { renderAuth(); }
 })();
