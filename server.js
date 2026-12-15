@@ -57,6 +57,17 @@ CREATE TABLE IF NOT EXISTS tasks(
   deal_id INTEGER REFERENCES deals(id), due_date TEXT DEFAULT '',
   done INTEGER NOT NULL DEFAULT 0,
   created_by TEXT, updated_by TEXT, created_at TEXT, updated_at TEXT, deleted_at TEXT);
+CREATE TABLE IF NOT EXISTS deal_participants(
+  deal_id INTEGER NOT NULL REFERENCES deals(id), login TEXT NOT NULL,
+  added_by TEXT, created_at TEXT, PRIMARY KEY(deal_id, login));
+CREATE TABLE IF NOT EXISTS deal_messages(
+  id INTEGER PRIMARY KEY, deal_id INTEGER NOT NULL REFERENCES deals(id),
+  login TEXT NOT NULL, text TEXT DEFAULT '', file_id INTEGER REFERENCES deal_files(id),
+  created_at TEXT, deleted_at TEXT);
+CREATE TABLE IF NOT EXISTS deal_reads(
+  deal_id INTEGER NOT NULL REFERENCES deals(id), login TEXT NOT NULL,
+  last_read_message_id INTEGER NOT NULL DEFAULT 0, read_at TEXT,
+  PRIMARY KEY(deal_id, login));
 CREATE TABLE IF NOT EXISTS audit_log(
   id INTEGER PRIMARY KEY, login TEXT, action TEXT NOT NULL, entity TEXT NOT NULL,
   entity_id INTEGER, summary TEXT DEFAULT '', created_at TEXT NOT NULL);
@@ -204,12 +215,36 @@ function dealRow(d) {
   return { ...d, docs, debt, unpaid, is_to: isTO, days_left: daysLeft, deadline_alert,
     to_pending, to_month_end: monthEnd, cur_month: curMonth, stalled: isStalled(d) };
 }
-function state() {
+/* ---------- чат сделки: участники, доступ, непрочитанные ---------- */
+function participantsOf(dealId) {
+  return db.prepare('SELECT login, added_by, created_at FROM deal_participants WHERE deal_id=? ORDER BY created_at').all(dealId);
+}
+function isParticipant(dealId, login) {
+  return !!db.prepare('SELECT 1 FROM deal_participants WHERE deal_id=? AND login=?').get(dealId, login);
+}
+/* Чат и документы сделки: admin — все; manager — создатель сделки или подключённый участник */
+function canAccessDeal(user, deal) {
+  return user.role === 'admin' || deal.created_by === user.login || isParticipant(deal.id, user.login);
+}
+function canManageParticipants(user, deal) {
+  return user.role === 'admin' || deal.created_by === user.login;
+}
+function unreadFor(user, dealId) {
+  const r = db.prepare('SELECT last_read_message_id FROM deal_reads WHERE deal_id=? AND login=?').get(dealId, user.login);
+  const last = r ? r.last_read_message_id : 0;
+  return db.prepare(`SELECT COUNT(*) AS n FROM deal_messages
+    WHERE deal_id=? AND deleted_at IS NULL AND id>? AND login<>?`).get(dealId, last, user.login).n;
+}
+function state(user) {
   return {
     clients: db.prepare('SELECT * FROM clients WHERE deleted_at IS NULL ORDER BY name').all(),
-    deals: db.prepare('SELECT * FROM deals WHERE deleted_at IS NULL ORDER BY updated_at DESC').all().map(dealRow),
+    deals: db.prepare('SELECT * FROM deals WHERE deleted_at IS NULL ORDER BY updated_at DESC').all()
+      .map(d => ({ ...dealRow(d), participants: participantsOf(d.id).map(x => x.login),
+        unread: canAccessDeal(user, d) ? unreadFor(user, d.id) : 0,
+        can_chat: canAccessDeal(user, d) })),
     tasks: db.prepare('SELECT * FROM tasks WHERE deleted_at IS NULL ORDER BY done, due_date').all(),
     files: db.prepare('SELECT id,deal_id,stage,filename,mime,size,uploaded_by,created_at FROM deal_files WHERE deleted_at IS NULL ORDER BY created_at').all(),
+    users: db.prepare('SELECT login, role FROM users WHERE disabled=0 ORDER BY id').all(),
     meta: { stages: STAGES, services: SERVICES, sources: SOURCES, docs: DOCS },
   };
 }
@@ -333,7 +368,7 @@ async function api(req, res, url) {
   if (method !== 'GET' && req.headers['x-requested-with'] !== 'fetch')
     return send(res, 403, { error: 'Запрос отклонён (CSRF-защита)' });
 
-  if (p === '/api/state' && method === 'GET') return send(res, 200, state());
+  if (p === '/api/state' && method === 'GET') return send(res, 200, state(user));
 
   /* Резервная копия базы — только admin. Файл можно развернуть на любом сервере:
      положить как crm.db в DATA_DIR нового экземпляра CRM. */
@@ -406,7 +441,8 @@ async function api(req, res, url) {
     const d = db.prepare('SELECT * FROM deals WHERE id=? AND deleted_at IS NULL').get(Number(m[1]));
     if (!d) return send(res, 404, { error: 'Объект не найден' });
     const events = db.prepare('SELECT * FROM deal_events WHERE deal_id=? AND deleted_at IS NULL ORDER BY created_at DESC').all(d.id);
-    return send(res, 200, { deal: dealRow(d), events });
+    return send(res, 200, { deal: dealRow(d), events, participants: participantsOf(d.id),
+      can_chat: canAccessDeal(user, d), can_manage_participants: canManageParticipants(user, d) });
   }
   if (m && (method === 'PUT' || method === 'DELETE')) {
     const id = Number(m[1]);
@@ -505,18 +541,32 @@ async function api(req, res, url) {
       `К объекту «${deal.title}» прикреплён документ «${filename}» (стадия ${stage})`);
     return send(res, 201, { id: Number(r.lastInsertRowid) });
   }
-  m = p.match(/^\/api\/files\/(\d+)$/);
+  /* скачивание оригинала и inline-просмотр: доступ как к чату сделки */
+  m = p.match(/^\/api\/files\/(\d+)(\/view)?$/);
   if (m && method === 'GET') {
     const f = db.prepare('SELECT * FROM deal_files WHERE id=? AND deleted_at IS NULL').get(Number(m[1]));
     if (!f) return send(res, 404, { error: 'Файл не найден' });
-    res.writeHead(200, { 'Content-Type': f.mime || 'application/octet-stream',
-      'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(f.filename)}`,
-      'X-Content-Type-Options': 'nosniff' });
+    const deal = db.prepare('SELECT * FROM deals WHERE id=?').get(f.deal_id);
+    if (!deal || !canAccessDeal(user, deal))
+      return send(res, 403, { error: 'Нет доступа к документам этой сделки. Попросите подключить вас к объекту.' });
+    const inline = !!m[2];
+    const ext = (f.filename.split('.').pop() || '').toLowerCase();
+    const viewMime = { pdf:'application/pdf', jpg:'image/jpeg', jpeg:'image/jpeg', png:'image/png',
+      html:'text/html; charset=utf-8', txt:'text/plain; charset=utf-8' }[ext];
+    res.writeHead(200, { 'Content-Type': (inline && viewMime) || f.mime || 'application/octet-stream',
+      'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(f.filename)}`,
+      'X-Content-Type-Options': 'nosniff',
+      /* HTML-КП в iframe просмотрщика: скриптам внутри не даём доступ к CRM */
+      ...(inline && ext === 'html' ? { 'Content-Security-Policy': "sandbox allow-scripts" } : {}) });
     return res.end(f.data);
   }
+  m = p.match(/^\/api\/files\/(\d+)$/);
   if (m && method === 'DELETE') {
     const f = db.prepare('SELECT * FROM deal_files WHERE id=? AND deleted_at IS NULL').get(Number(m[1]));
     if (!f) return send(res, 404, { error: 'Файл не найден' });
+    const deal = db.prepare('SELECT * FROM deals WHERE id=?').get(f.deal_id);
+    if (!deal || !canAccessDeal(user, deal))
+      return send(res, 403, { error: 'Нет доступа к документам этой сделки' });
     db.prepare('UPDATE deal_files SET deleted_at=? WHERE id=?').run(now(), f.id);
     audit(user.login, 'delete', 'deal_file', f.id, `Удалён документ «${f.filename}»`);
     return send(res, 200, { ok: true });
@@ -554,6 +604,104 @@ async function api(req, res, url) {
       `К объекту «${deal.title}» прикреплено КП из генератора «${filename}», итого ${moneyTxt}` +
       (smartUrl ? ', умная ссылка сохранена в истории' : ''));
     return send(res, 201, { id: Number(r.lastInsertRowid), amount: total || deal.amount, stage });
+  }
+
+
+  /* ---------- чат сделки ---------- */
+  m = p.match(/^\/api\/deals\/(\d+)\/messages$/);
+  if (m && (method === 'GET' || method === 'POST')) {
+    const id = Number(m[1]);
+    const deal = db.prepare('SELECT * FROM deals WHERE id=? AND deleted_at IS NULL').get(id);
+    if (!deal) return send(res, 404, { error: 'Объект не найден' });
+    if (!canAccessDeal(user, deal))
+      return send(res, 403, { error: 'Вы не подключены к этому объекту. Попросите администратора или создателя сделки подключить вас.' });
+    if (method === 'GET') {
+      const after = Number(url.searchParams.get('after') || 0);
+      const rows = db.prepare(`SELECT msg.id, msg.login, msg.text, msg.created_at, msg.file_id,
+          f.filename AS file_name, f.size AS file_size, f.stage AS file_stage
+        FROM deal_messages msg LEFT JOIN deal_files f ON f.id=msg.file_id AND f.deleted_at IS NULL
+        WHERE msg.deal_id=? AND msg.deleted_at IS NULL AND msg.id>?
+        ORDER BY msg.id ASC LIMIT 1000`).all(id, after);
+      return send(res, 200, { messages: rows, participants: participantsOf(id),
+        can_manage_participants: canManageParticipants(user, deal) });
+    }
+    const b = await readBody(req, 16e6);
+    const text = str(b.text, 4000);
+    let fileId = null, fileName = '';
+    if (b.file && b.file.data_base64) {
+      fileName = str(b.file.filename, 200).replace(/[\\/]/g, '_');
+      const ext = (fileName.split('.').pop() || '').toLowerCase();
+      const allowed = ['pdf','doc','docx','xls','xlsx','jpg','jpeg','png','zip','dwg','txt','html'];
+      if (!fileName || !allowed.includes(ext))
+        return send(res, 400, { error: 'Такой тип файла нельзя: разрешены PDF, Word, Excel, фото, ZIP, DWG, HTML' });
+      const data = Buffer.from(String(b.file.data_base64), 'base64');
+      if (!data.length) return send(res, 400, { error: 'Файл пустой' });
+      if (data.length > 10 * 1024 * 1024) return send(res, 400, { error: 'Файл больше 10 МБ' });
+      /* файл из чата ложится в документы текущей стадии сделки */
+      const fr = db.prepare(`INSERT INTO deal_files(deal_id,stage,filename,mime,size,data,uploaded_by,created_at)
+        VALUES(?,?,?,?,?,?,?,?)`).run(id, deal.stage, fileName, str(b.file.mime, 100), data.length, data, user.login, now());
+      fileId = Number(fr.lastInsertRowid);
+      audit(user.login, 'create', 'deal_file', fileId,
+        `К объекту «${deal.title}» прикреплён документ «${fileName}» из чата (стадия ${deal.stage})`);
+    }
+    if (!text && !fileId) return send(res, 400, { error: 'Пустое сообщение' });
+    const r = db.prepare('INSERT INTO deal_messages(deal_id,login,text,file_id,created_at) VALUES(?,?,?,?,?)')
+      .run(id, user.login, text, fileId, now());
+    const msgId = Number(r.lastInsertRowid);
+    /* своё сообщение сразу прочитано */
+    db.prepare(`INSERT INTO deal_reads(deal_id,login,last_read_message_id,read_at) VALUES(?,?,?,?)
+      ON CONFLICT(deal_id,login) DO UPDATE SET last_read_message_id=excluded.last_read_message_id, read_at=excluded.read_at`)
+      .run(id, user.login, msgId, now());
+    audit(user.login, 'create', 'deal_message', msgId,
+      `Сообщение в чате объекта «${deal.title}»` + (fileName ? ` с файлом «${fileName}»` : '') +
+      (text ? `: ${text.slice(0, 120)}` : ''));
+    return send(res, 201, { id: msgId, file_id: fileId });
+  }
+  m = p.match(/^\/api\/deals\/(\d+)\/participants$/);
+  if (m && method === 'POST') {
+    const id = Number(m[1]);
+    const deal = db.prepare('SELECT * FROM deals WHERE id=? AND deleted_at IS NULL').get(id);
+    if (!deal) return send(res, 404, { error: 'Объект не найден' });
+    if (!canManageParticipants(user, deal))
+      return send(res, 403, { error: 'Подключать сотрудников может администратор или создатель сделки' });
+    const b = await readBody(req);
+    const login = str(b.login, 64);
+    const target = db.prepare('SELECT login FROM users WHERE login=? AND disabled=0').get(login);
+    if (!target) return send(res, 400, { error: 'Такого пользователя нет' });
+    if (login === deal.created_by) return send(res, 400, { error: 'Создатель сделки и так имеет доступ к чату' });
+    const before = isParticipant(id, login);
+    db.prepare('INSERT OR IGNORE INTO deal_participants(deal_id,login,added_by,created_at) VALUES(?,?,?,?)')
+      .run(id, login, user.login, now());
+    if (!before) audit(user.login, 'create', 'deal_participant', id,
+      `К объекту «${deal.title}» подключён сотрудник ${login}`);
+    return send(res, 201, { participants: participantsOf(id) });
+  }
+  m = p.match(/^\/api\/deals\/(\d+)\/participants\/([^/]+)$/);
+  if (m && method === 'DELETE') {
+    const id = Number(m[1]), login = decodeURIComponent(m[2]);
+    const deal = db.prepare('SELECT * FROM deals WHERE id=? AND deleted_at IS NULL').get(id);
+    if (!deal) return send(res, 404, { error: 'Объект не найден' });
+    if (!canManageParticipants(user, deal))
+      return send(res, 403, { error: 'Отключать сотрудников может администратор или создатель сделки' });
+    const r = db.prepare('DELETE FROM deal_participants WHERE deal_id=? AND login=?').run(id, login);
+    if (r.changes) audit(user.login, 'delete', 'deal_participant', id,
+      `От объекта «${deal.title}» отключён сотрудник ${login}`);
+    return send(res, 200, { participants: participantsOf(id) });
+  }
+  m = p.match(/^\/api\/deals\/(\d+)\/read$/);
+  if (m && method === 'POST') {
+    const id = Number(m[1]);
+    const deal = db.prepare('SELECT * FROM deals WHERE id=? AND deleted_at IS NULL').get(id);
+    if (!deal) return send(res, 404, { error: 'Объект не найден' });
+    if (!canAccessDeal(user, deal)) return send(res, 403, { error: 'Нет доступа к чату этой сделки' });
+    const b = await readBody(req);
+    const maxId = db.prepare('SELECT COALESCE(MAX(id),0) AS n FROM deal_messages WHERE deal_id=? AND deleted_at IS NULL').get(id).n;
+    const last = Math.min(Number(b.last_read_message_id) || maxId, maxId);
+    db.prepare(`INSERT INTO deal_reads(deal_id,login,last_read_message_id,read_at) VALUES(?,?,?,?)
+      ON CONFLICT(deal_id,login) DO UPDATE SET
+        last_read_message_id=MAX(deal_reads.last_read_message_id, excluded.last_read_message_id),
+        read_at=excluded.read_at`).run(id, user.login, last, now());
+    return send(res, 200, { ok: true, unread: unreadFor(user, id) });
   }
 
   /* задачи */
