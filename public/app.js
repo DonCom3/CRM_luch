@@ -55,6 +55,8 @@ function render() {
   const stalled = S.deals.filter(d => d.stalled).length;
   const todayStr = new Date().toISOString().slice(0,10);
   const tasksToday = S.tasks.filter(t => !t.done && t.due_date && t.due_date <= todayStr).length;
+  const alerts = S.deals.filter(d => d.deadline_alert || d.to_pending);
+  const toPending = S.deals.filter(d => d.to_pending).length;
   $('#app').innerHTML = `<div class="wrap">
     <header class="top glass">
       <div class="logo-box"><img src="${LOGO}" alt="Луч Строй Групп"></div>
@@ -72,10 +74,14 @@ function render() {
     <div class="stats">
       <div class="stat glass"><div class="v">${active.length}</div><div class="l">объектов в работе</div></div>
       <div class="stat glass"><div class="v">${money(funnelSum)}</div><div class="l">сумма воронки</div></div>
-      <div class="stat glass"><div class="v">${money(debt)}</div><div class="l">долги клиентов</div></div>
+      <div class="stat glass"><div class="v">${money(debt)}</div><div class="l">долги по договорам (срок наступил)</div></div>
       <div class="stat glass"><div class="v">${stalled}</div><div class="l">зависших объектов</div></div>
       <div class="stat glass"><div class="v">${tasksToday}</div><div class="l">задач на сегодня и просрочено</div></div>
+      <div class="stat glass"><div class="v">${alerts.length}</div><div class="l">сроки договоров и ТО требуют внимания</div></div>
     </div>
+    ${alerts.length ? `<div class="list glass" id="alert-banner" style="margin-bottom:12px;cursor:pointer;border-color:rgba(255,90,90,.7)">
+      <b class="overdue">⚠ Требует внимания сегодня: ${alerts.length}</b>
+      <span class="muted">— сроки окончания работ по договорам${toPending ? ` и невыполненное ТО за месяц (${toPending})` : ''}. Нажмите, чтобы открыть аналитику.</span></div>` : ''}
     <div class="tabs">${[['funnel','Воронка'],['clients','Клиенты'],['tasks','Задачи'],['analytics','Аналитика'],['journal','Журнал'],
       ...(me.role === 'admin' ? [['users','Пользователи']] : [])]
       .map(([k,l]) => `<button data-tab="${k}" class="${tab===k?'active':''}">${l}</button>`).join('')}</div>
@@ -86,6 +92,8 @@ function render() {
   $('#qa-task').onclick = () => taskForm();
   const qaUser = $('#qa-user'); if (qaUser) qaUser.onclick = () => { tab = 'users'; render(); };
   $('#logout').onclick = async () => { await api('/api/logout', { method:'POST' }); me = null; renderAuth(); };
+  const banner = $('#alert-banner');
+  if (banner) banner.onclick = () => { tab = 'analytics'; render(); };
   document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { tab = b.dataset.tab; render(); });
   ({ funnel: viewFunnel, clients: viewClients, tasks: viewTasks, analytics: viewAnalytics, journal: viewJournal, users: viewUsers })[tab]();
 }
@@ -105,7 +113,11 @@ function viewFunnel() {
       ${col.map(d => `<div class="card glass ${d.stalled?'stalled':''}" data-deal="${d.id}">
         <div class="t">${esc(d.title)}</div>
         <div class="m">${esc(clientName(d.client_id))}</div>
-        <div class="m">${d.service ? `<span class="badge">${esc(d.service)}</span>` : ''}${d.stalled ? '<span class="badge red">завис</span>' : ''}</div>
+        <div class="m">${d.service ? `<span class="badge">${esc(d.service)}</span>` : ''}${d.stalled ? '<span class="badge red">завис</span>' : ''}
+        ${d.deadline_alert==='overdue' ? '<span class="badge red">срок договора истёк — нужно ДС</span>' : ''}
+        ${d.deadline_alert==='soon' ? `<span class="badge gold">до конца договора ${d.days_left} дн.</span>` : ''}
+        ${d.deadline_alert==='no_date' ? '<span class="badge gold">нет даты окончания договора</span>' : ''}
+        ${d.to_pending ? `<span class="badge red">ТО за месяц не выполнено, до ${d.to_month_end}</span>` : ''}</div>
         <div class="m">${esc(d.address)}${d.area ? ' · ' + d.area + ' м²' : ''}</div>
         <div class="m"><b>${money(d.amount)}</b>${d.debt > 0 ? ` · долг <span class="overdue">${money(d.debt)}</span>` : ''}</div>
         <div class="m">${d.next_step ? '➜ ' + esc(d.next_step) + (d.next_step_date ? ' · ' + d.next_step_date : '') : '<span class="overdue">нет следующего шага</span>'}</div>
@@ -142,7 +154,9 @@ function dealForm(d = {}) {
     ${field('Дата следующего шага', inp('f-next-step-date', d.next_step_date, 'date'))}
     ${field('Предписание МЧС — срок', inp('f-presc', d.prescription_deadline, 'date'))}
     ${field('Предписание — комментарий', inp('f-presc-note', d.prescription_note))}
-    ${field('Сумма договора, ₽', inp('f-contract', d.contract_amount, 'number'))}
+    ${field('Сумма договора, ₽ (для ТО — в месяц)', inp('f-contract', d.contract_amount, 'number'))}
+    ${field('Дата заключения договора', inp('f-contract-date', d.contract_date, 'date'))}
+    ${field('Дата окончания работ по договору', inp('f-contract-end', d.contract_end_date, 'date'))}
     ${field('Аванс, ₽', inp('f-advance', d.advance, 'number'))}
     ${field('Оплачено, ₽', inp('f-paid', d.paid, 'number'))}
     ${field('Дата следующего платежа', inp('f-next-pay', d.next_payment_date, 'date'))}
@@ -159,7 +173,8 @@ function dealForm(d = {}) {
       area:$('#f-area').value, amount:$('#f-amount').value, source:$('#f-source').value,
       next_step:$('#f-next-step').value, next_step_date:$('#f-next-step-date').value,
       prescription_deadline:$('#f-presc').value, prescription_note:$('#f-presc-note').value,
-      contract_amount:$('#f-contract').value, advance:$('#f-advance').value, paid:$('#f-paid').value,
+      contract_amount:$('#f-contract').value, contract_date:$('#f-contract-date').value, contract_end_date:$('#f-contract-end').value,
+      advance:$('#f-advance').value, paid:$('#f-paid').value,
       next_payment_date:$('#f-next-pay').value, refusal_reason:$('#f-refusal').value };
     try {
       if (d.id) await api('/api/deals/' + d.id, { method:'PUT', body });
@@ -182,10 +197,21 @@ async function dealCard(id) {
     <div class="muted">${esc(d.address)}${d.area ? ' · ' + d.area + ' м²' : ''}</div>
     <h3 class="sec">Следующий шаг</h3>
     <div>${d.next_step ? esc(d.next_step) + (d.next_step_date ? ' · до ' + d.next_step_date : '') : '<span class="overdue">не задан</span>'}</div>
-    <h3 class="sec">Деньги</h3>
-    <div>Сделка ${money(d.amount)} · договор ${money(d.contract_amount)} · аванс ${money(d.advance)} ·
-      оплачено ${money(d.paid)} · <b>остаток долга ${money(d.debt)}</b>
+    <h3 class="sec">Договор и деньги</h3>
+    <div>Сумма сделки (воронка) ${money(d.amount)} · договор ${money(d.contract_amount)}${d.is_to ? ' / месяц' : ''}
+      ${d.contract_date ? '· заключён ' + d.contract_date : ''}${d.contract_end_date ? ' · окончание работ ' + d.contract_end_date : ''}
+      · аванс ${money(d.advance)} · оплачено ${money(d.paid)}
       ${d.next_payment_date ? '· следующий платёж ' + d.next_payment_date : ''}</div>
+    <div>${d.debt > 0 ? `<b class="overdue">Долг клиента: ${money(d.debt)}</b> (срок по договору наступил, оплата не закрыта)`
+      : d.unpaid > 0 ? `К получению по договору: ${money(d.unpaid)} — долгом станет после ${d.is_to ? 'выполнения ТО и конца месяца' : 'даты окончания работ'}`
+      : 'Долга нет'}</div>
+    ${d.deadline_alert==='overdue' ? '<div class="overdue"><b>Срок работ по договору истёк.</b> Если работы не закрыты — нужно дополнительное соглашение об изменении сроков.</div>' : ''}
+    ${d.deadline_alert==='soon' ? `<div class="overdue">До окончания работ по договору ${d.days_left} дн. Если не успеваете закрыть — готовьте дополнительное соглашение о продлении сроков.</div>` : ''}
+    ${d.deadline_alert==='no_date' ? '<div class="overdue">Договор заключён, но дата окончания работ не указана — CRM не сможет предупредить о сроке и долге.</div>' : ''}
+    ${d.is_to ? `<h3 class="sec">ТО в этом месяце</h3>
+      <div>${d.to_pending ? `<span class="overdue"><b>Не выполнено.</b> Нужно выполнить до ${d.to_month_end} (последний день месяца).</span>
+        <button class="primary small" id="d-to-done">Отметить ТО выполнено</button>`
+        : 'Выполнено за текущий месяц ✓'}</div>` : ''}
     <h3 class="sec">Предписание МЧС</h3>
     <div>${d.prescription_deadline ? 'Срок: ' + d.prescription_deadline + (d.prescription_note ? ' · ' + esc(d.prescription_note) : '') : 'Нет предписания'}</div>
     ${d.stage === 'refusal' ? `<h3 class="sec">Причина отказа</h3><div>${esc(d.refusal_reason)}</div>` : ''}
@@ -215,6 +241,11 @@ async function dealCard(id) {
       next_step:`Предложить ${nextSvc[1]} после ${nextSvc[2]}`, next_step_date:dt } });
       closeModal(); tab = 'funnel'; await load();
     } catch (e) { alert(e.message); }
+  };
+  const toDoneBtn = $('#d-to-done');
+  if (toDoneBtn) toDoneBtn.onclick = async () => {
+    await api(`/api/deals/${id}/to-done`, { method:'POST' });
+    S = await api('/api/state'); dealCard(id);
   };
   document.querySelectorAll('[data-doc]').forEach(cb => cb.onchange = async () => {
     await api(`/api/deals/${id}/docs`, { method:'PUT', body:{ doc_key:cb.dataset.doc, done:cb.checked } });
@@ -318,7 +349,11 @@ async function viewAnalytics() {
       <span class="muted">в работе: ${x.active} · всего: ${x.count}</span><b>${money(x.sum)}</b></div>`).join('')) +
     block('Источники заявок', counts(a.sources)) +
     block('Причины отказа', counts(a.refusals)) +
-    block('Долги клиентов', a.debts.map(d => `<div class="row"><span style="flex:1">${esc(d.title)}</span>
+    block('Сроки договоров: приближаются и истекли', (a.deadlines||[]).map(d => `<div class="row"><span style="flex:1">${esc(d.title)}</span>
+      <b class="${d.alert==='overdue' ? 'overdue' : ''}">${d.alert==='overdue' ? 'срок истёк — нужно ДС о продлении' : d.alert==='no_date' ? 'нет даты окончания' : 'осталось ' + d.days_left + ' дн. до ' + d.contract_end_date}</b></div>`).join('')) +
+    block('ТО за текущий месяц не выполнено', (a.to_pending||[]).map(d => `<div class="row"><span style="flex:1">${esc(d.title)}</span>
+      <b class="overdue">выполнить до ${d.to_month_end}</b></div>`).join('')) +
+    block('Долги клиентов (по договорам, срок наступил)', a.debts.map(d => `<div class="row"><span style="flex:1">${esc(d.title)}</span>
       <b class="overdue">${money(d.debt)}</b><span class="muted">${d.next_payment_date || ''}</span></div>`).join('')) +
     block('Зависшие объекты', a.stalled.map(d => `<div class="row"><span style="flex:1">${esc(d.title)}</span>
       <span class="badge">${STAGE_LABELS[d.stage]}</span><span class="muted">${esc(d.next_step || 'нет шага')} ${d.next_step_date || ''}</span></div>`).join('')) +

@@ -37,6 +37,7 @@ CREATE TABLE IF NOT EXISTS deals(
   source TEXT DEFAULT '', refusal_reason TEXT DEFAULT '',
   prescription_deadline TEXT DEFAULT '', prescription_note TEXT DEFAULT '',
   next_step TEXT DEFAULT '', next_step_date TEXT DEFAULT '',
+  contract_date TEXT DEFAULT '', contract_end_date TEXT DEFAULT '', to_done_month TEXT DEFAULT '',
   created_by TEXT, updated_by TEXT, created_at TEXT, updated_at TEXT, deleted_at TEXT);
 CREATE TABLE IF NOT EXISTS deal_events(
   id INTEGER PRIMARY KEY, deal_id INTEGER NOT NULL REFERENCES deals(id),
@@ -59,6 +60,9 @@ CREATE TABLE IF NOT EXISTS audit_log(
 /* Миграция для баз, созданных до появления отключения пользователей */
 if (!db.prepare("SELECT name FROM pragma_table_info('users') WHERE name='disabled'").get())
   db.exec('ALTER TABLE users ADD COLUMN disabled INTEGER NOT NULL DEFAULT 0');
+for (const col of ['contract_date','contract_end_date','to_done_month'])
+  if (!db.prepare(`SELECT name FROM pragma_table_info('deals') WHERE name='${col}'`).get())
+    db.exec(`ALTER TABLE deals ADD COLUMN ${col} TEXT DEFAULT ''`);
 
 const STAGES = ['new','survey','proposal','contract','work','done','refusal'];
 const SERVICES = ['Проектирование','Монтаж','ТО','Аудит','Расчёт рисков и категорий','СОУЭ','Документация для МЧС'];
@@ -177,8 +181,23 @@ function dealRow(d) {
   const docs = {};
   for (const r of db.prepare('SELECT doc_key,done FROM deal_docs WHERE deal_id=?').all(d.id)) docs[r.doc_key] = !!r.done;
   for (const k of DOCS) if (!(k in docs)) docs[k] = false;
-  const debt = Math.max(0, (d.contract_amount || d.amount || 0) - (d.paid || 0));
-  return { ...d, docs, debt, stalled: isStalled(d) };
+  /* Деньги: долг — только по заключённому договору и только после наступления срока.
+     Воронка (amount) долгом не является. ТО — ежемесячная услуга со своей логикой. */
+  const isTO = d.service === 'ТО';
+  const concluded = (d.contract_amount || 0) > 0 && ['contract','work','done'].includes(d.stage);
+  const unpaid = concluded ? Math.max(0, d.contract_amount - (d.paid || 0)) : 0;
+  const curMonth = today().slice(0,7);
+  const prevMonth = new Date(new Date().getFullYear(), new Date().getMonth()-1, 1).toISOString().slice(0,7);
+  const monthEnd = new Date(new Date().getFullYear(), new Date().getMonth()+1, 0).toISOString().slice(0,10);
+  let debt = 0;
+  if (concluded && !isTO && unpaid > 0 && (d.stage === 'done' || (d.contract_end_date && d.contract_end_date < today()))) debt = unpaid;
+  if (concluded && isTO && unpaid > 0 && d.to_done_month && d.to_done_month <= prevMonth) debt = unpaid;
+  const daysLeft = d.contract_end_date ? Math.round((new Date(d.contract_end_date) - new Date(today())) / 864e5) : null;
+  const deadline_alert = (!isTO && concluded && d.stage !== 'done')
+    ? (daysLeft === null ? 'no_date' : daysLeft < 0 ? 'overdue' : daysLeft <= 14 ? 'soon' : '') : '';
+  const to_pending = isTO && concluded && d.stage !== 'done' && d.to_done_month !== curMonth;
+  return { ...d, docs, debt, unpaid, is_to: isTO, days_left: daysLeft, deadline_alert,
+    to_pending, to_month_end: monthEnd, cur_month: curMonth, stalled: isStalled(d) };
 }
 function state() {
   return {
@@ -197,7 +216,7 @@ function validateDeal(b, existing = {}) {
   if (b.client_id !== undefined) d.client_id = b.client_id ? Number(b.client_id) : null;
   if (b.stage !== undefined) { if (!STAGES.includes(b.stage)) return { error: 'Неизвестная стадия' }; d.stage = b.stage; }
   if (b.service !== undefined) d.service = SERVICES.includes(b.service) ? b.service : '';
-  for (const f of ['address','next_payment_date','prescription_deadline','prescription_note','next_step','next_step_date','refusal_reason'])
+  for (const f of ['address','next_payment_date','prescription_deadline','prescription_note','next_step','next_step_date','refusal_reason','contract_date','contract_end_date'])
     if (b[f] !== undefined) d[f] = str(b[f]);
   if (b.source !== undefined) d.source = SOURCES.includes(b.source) ? b.source : '';
   if (b.area !== undefined) d.area = b.area === '' || b.area === null ? null : num(b.area);
@@ -307,11 +326,11 @@ async function api(req, res, url) {
     const d = v.deal;
     const r = db.prepare(`INSERT INTO deals(title,client_id,stage,service,address,area,amount,contract_amount,
       advance,paid,next_payment_date,source,refusal_reason,prescription_deadline,prescription_note,
-      next_step,next_step_date,created_by,updated_by,created_at,updated_at)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(d.title, d.client_id ?? null, d.stage, d.service || '',
+      next_step,next_step_date,contract_date,contract_end_date,created_by,updated_by,created_at,updated_at)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(d.title, d.client_id ?? null, d.stage, d.service || '',
       d.address || '', d.area ?? null, d.amount || 0, d.contract_amount || 0, d.advance || 0, d.paid || 0,
       d.next_payment_date || '', d.source || '', d.refusal_reason || '', d.prescription_deadline || '',
-      d.prescription_note || '', d.next_step || '', d.next_step_date || '', user.login, user.login, now(), now());
+      d.prescription_note || '', d.next_step || '', d.next_step_date || '', d.contract_date || '', d.contract_end_date || '', user.login, user.login, now(), now());
     const id = Number(r.lastInsertRowid);
     audit(user.login, 'create', 'deal', id, `Создан объект «${d.title}»`);
     return send(res, 201, { id });
@@ -338,13 +357,13 @@ async function api(req, res, url) {
     const d = v.deal;
     db.prepare(`UPDATE deals SET title=?,client_id=?,stage=?,service=?,address=?,area=?,amount=?,
       contract_amount=?,advance=?,paid=?,next_payment_date=?,source=?,refusal_reason=?,
-      prescription_deadline=?,prescription_note=?,next_step=?,next_step_date=?,updated_by=?,updated_at=? WHERE id=?`)
+      prescription_deadline=?,prescription_note=?,next_step=?,next_step_date=?,contract_date=?,contract_end_date=?,updated_by=?,updated_at=? WHERE id=?`)
       .run(d.title, d.client_id ?? null, d.stage, d.service || '', d.address || '', d.area ?? null,
         d.amount || 0, d.contract_amount || 0, d.advance || 0, d.paid || 0, d.next_payment_date || '',
         d.source || '', d.refusal_reason || '', d.prescription_deadline || '', d.prescription_note || '',
-        d.next_step || '', d.next_step_date || '', user.login, now(), id);
+        d.next_step || '', d.next_step_date || '', d.contract_date || '', d.contract_end_date || '', user.login, now(), id);
     const fields = ['title','stage','service','address','area','amount','contract_amount','advance','paid',
-      'next_payment_date','source','refusal_reason','prescription_deadline','next_step','next_step_date'];
+      'next_payment_date','source','refusal_reason','prescription_deadline','next_step','next_step_date','contract_date','contract_end_date'];
     audit(user.login, 'update', 'deal', id, `Объект «${cur.title}»: ` + (diffSummary(cur, d, fields) || 'без изменений полей'));
     return send(res, 200, { ok: true });
   }
@@ -384,6 +403,17 @@ async function api(req, res, url) {
     db.prepare('UPDATE deals SET updated_at=?, updated_by=? WHERE id=?').run(now(), user.login, id);
     audit(user.login, 'update', 'deal_doc', id, `Документ «${b.doc_key}» объекта «${deal.title}»: ${b.done ? 'готов' : 'не готов'}`);
     return send(res, 200, { ok: true });
+  }
+
+  m = p.match(/^\/api\/deals\/(\d+)\/to-done$/);
+  if (m && method === 'POST') {
+    const id = Number(m[1]);
+    const deal = db.prepare('SELECT * FROM deals WHERE id=? AND deleted_at IS NULL').get(id);
+    if (!deal) return send(res, 404, { error: 'Объект не найден' });
+    const month = today().slice(0,7);
+    db.prepare('UPDATE deals SET to_done_month=?, updated_by=?, updated_at=? WHERE id=?').run(month, user.login, now(), id);
+    audit(user.login, 'update', 'deal', id, `ТО за ${month} выполнено по объекту «${deal.title}»`);
+    return send(res, 200, { ok: true, month });
   }
 
   /* задачи */
@@ -426,8 +456,13 @@ async function api(req, res, url) {
         return { service: sv, count: ds.length, sum: ds.reduce((a,d) => a + (d.amount||0), 0),
           active: ds.filter(d => d.stage !== 'done' && d.stage !== 'refusal').length }; }),
       refusals: countBy(deals.filter(d => d.stage === 'refusal'), d => d.refusal_reason),
-      debts: deals.filter(d => d.debt > 0 && d.stage !== 'refusal')
-        .map(d => ({ id: d.id, title: d.title, debt: d.debt, next_payment_date: d.next_payment_date })),
+      debts: deals.filter(d => d.debt > 0)
+        .map(d => ({ id: d.id, title: d.title, debt: d.debt, contract_end_date: d.contract_end_date, next_payment_date: d.next_payment_date })),
+      deadlines: deals.filter(d => d.deadline_alert)
+        .map(d => ({ id: d.id, title: d.title, alert: d.deadline_alert, days_left: d.days_left, contract_end_date: d.contract_end_date }))
+        .sort((a,b) => (a.days_left ?? 999) - (b.days_left ?? 999)),
+      to_pending: deals.filter(d => d.to_pending)
+        .map(d => ({ id: d.id, title: d.title, to_month_end: d.to_month_end, to_done_month: d.to_done_month })),
       stalled: deals.filter(d => d.stalled).map(d => ({ id: d.id, title: d.title, stage: d.stage, next_step: d.next_step, next_step_date: d.next_step_date })),
       prescriptions: deals.filter(d => d.prescription_deadline && d.stage !== 'done' && d.stage !== 'refusal')
         .sort((a,b) => a.prescription_deadline.localeCompare(b.prescription_deadline))

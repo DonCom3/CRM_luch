@@ -46,7 +46,8 @@ function assert(cond, msg) { if (!cond) throw new Error('FAIL: ' + msg); console
     assert(r.status === 201, 'клиент создан'); const clientId = r.data.id;
     r = await req('/api/deals', { method: 'POST', body: { title: 'Склад Тест', client_id: clientId,
       service: 'Аудит', address: 'Москва, ул. Тестовая, 1', area: 1200, amount: 150000, source: 'Сайт',
-      next_step: 'Позвонить', next_step_date: '2999-01-01', contract_amount: 150000, paid: 50000 } });
+      next_step: 'Позвонить', next_step_date: '2999-01-01', stage: 'work', contract_amount: 150000, paid: 50000,
+      contract_date: '2020-01-01', contract_end_date: '2020-02-01' } });
     assert(r.status === 201, 'объект создан'); const dealId = r.data.id;
     r = await req('/api/deals/' + dealId, { method: 'PUT', body: { stage: 'refusal' } });
     assert(r.status === 400, 'отказ без причины отклонён');
@@ -57,9 +58,19 @@ function assert(cond, msg) { if (!cond) throw new Error('FAIL: ' + msg); console
     r = await req('/api/tasks', { method: 'POST', body: { title: 'Подготовить КП', client_id: clientId, due_date: '2999-01-02' } });
     assert(r.status === 201, 'задача создана'); const taskId = r.data.id;
     r = await req('/api/state');
-    assert(r.data.deals[0].debt === 100000 && r.data.deals[0].docs.plan === true, 'долг и чек-лист считаются');
+    assert(r.data.deals[0].debt === 100000 && r.data.deals[0].deadline_alert === 'overdue' && r.data.deals[0].docs.plan === true,
+      'долг только после срока договора, просрочка срока сигнализируется');
     r = await req('/api/analytics');
-    assert(r.data.sources['Сайт'] === 1 && r.data.debts.length === 1, 'аналитика работает');
+    assert(r.data.sources['Сайт'] === 1 && r.data.debts.length === 1 && r.data.deadlines.length === 1, 'аналитика работает');
+    r = await req('/api/deals', { method: 'POST', body: { title: 'ТО Тест', client_id: clientId, service: 'ТО',
+      stage: 'work', contract_amount: 20000, paid: 0, contract_date: '2020-01-01' } });
+    const toId = r.data.id;
+    r = await req('/api/state');
+    assert(r.data.deals.find(d => d.id === toId).to_pending === true, 'ТО за месяц не выполнено — сигнал менеджеру');
+    r = await req(`/api/deals/${toId}/to-done`, { method: 'POST' });
+    assert(r.status === 200, 'ТО отмечено выполненным');
+    r = await req('/api/state');
+    assert(r.data.deals.find(d => d.id === toId).to_pending === false, 'после отметки ТО сигнал снят');
     r = await req('/api/tasks/' + taskId, { method: 'DELETE' });
     assert(r.status === 200, 'задача мягко удалена');
     r = await req('/api/audit');
