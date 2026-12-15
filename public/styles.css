@@ -273,3 +273,83 @@ cursor:text;border-radius:2px}
   .supply-item-row.offer select{grid-column:1/-1}
   .tabs button{font-size:9px}
 }
+
+/* Вкладка «Чаты»: список диалогов + переписка, как Telegram Web */
+.tabs button{position:relative}
+.tab-badge{position:absolute;top:2px;right:2px;min-width:18px;height:18px;padding:0 5px;
+border-radius:99px;background:linear-gradient(135deg,#ffb03d,#ff5f2e);color:#fff;
+font-size:10px;font-weight:800;line-height:18px;text-align:center;
+box-shadow:0 3px 10px rgba(255,120,40,.55)}
+.chats-layout{display:grid;grid-template-columns:360px minmax(0,1fr);gap:12px;align-items:stretch}
+.chats-list{padding:14px;display:flex;flex-direction:column;min-height:0;
+height:min(74vh,820px)}
+.chats-list h2{margin:2px 0 10px}
+#chats-items{overflow-y:auto;margin-top:10px;display:flex;flex-direction:column;gap:6px;padding-right:2px}
+.chat-item{display:flex;flex-direction:column;gap:3px;width:100%;text-align:left;
+border-radius:16px;padding:11px 13px;background:rgba(255,235,214,.05);
+border:1px solid rgba(255,225,195,.13)}
+.chat-item:hover{background:rgba(255,235,214,.11)}
+.chat-item.active{background:rgba(255,150,50,.20);border-color:rgba(255,170,80,.55)}
+.chat-item-top{display:flex;gap:8px;align-items:baseline}
+.chat-item-top b{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px}
+.chat-item-time{font-size:11px;opacity:.7;white-space:nowrap}
+.chat-item-meta{font-size:12px;opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chat-item-last{display:flex;gap:8px;align-items:center}
+.chat-item-preview{flex:1;min-width:0;font-size:13px;opacity:.8;
+white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chat-item-preview.unread{opacity:1;font-weight:700}
+.chat-item .unread-badge{margin-left:0;flex:0 0 auto}
+.chat-item-people{display:flex;gap:5px;align-items:center;font-size:11px;min-width:0}
+.chat-item-people .muted{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chats-dialog{display:flex;flex-direction:column;overflow:hidden;min-width:0;
+height:min(74vh,820px)}
+.chats-dialog-title{flex:1;min-width:0}
+.chats-dialog-title b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chats-dialog-title .muted{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chats-back{display:none}
+@media(max-width:900px){.chats-layout{grid-template-columns:300px minmax(0,1fr)}}
+@media(max-width:760px){
+  /* нижняя навигация прокручивается: вкладок стало 8, «Чаты» вторая и заметна */
+  .tabs{justify-content:flex-start;overflow-x:auto;scrollbar-width:none}
+  .tabs::-webkit-scrollbar{display:none}
+  .tabs button{flex:0 0 auto;min-width:56px}
+  .chats-layout{grid-template-columns:1fr}
+  .chats-list{height:auto;max-height:none}
+  #chats-items{overflow:visible}
+  .chats-dialog{display:none}
+  .chats-layout.has-active .chats-list{display:none}
+  .chats-layout.has-active .chats-dialog{display:flex;position:fixed;inset:0;z-index:45;
+    height:100dvh;border-radius:0;background:rgba(36,24,15,.98)}
+  .chats-back{display:inline-block;flex:0 0 auto}
+  .chats-dialog .chat-input{padding-bottom:calc(10px + env(safe-area-inset-bottom))}
+  .chats-dialog .chat-head{padding-top:calc(12px + env(safe-area-inset-top))}
+}
+
+/* Просмотрщик: компактная шапка, имя одной строкой, кнопки не перекрывают текст */
+.viewer-head{flex-wrap:nowrap}
+.viewer-head-main{flex:1;min-width:0}
+.viewer-title{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;word-break:normal}
+.viewer-meta{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.viewer-actions{display:flex;gap:8px;align-items:center;flex:0 0 auto}
+.viewer-actions button{white-space:nowrap}
+#viewer-zoom{display:inline-flex;gap:6px}
+.viewer-body{min-height:0}
+.viewer-img-wrap{box-sizing:border-box}
+.viewer-img-wrap img{object-fit:contain;width:auto;height:auto}
+@media(max-width:760px){
+  .viewer-head{flex-wrap:wrap;gap:8px;padding:10px 12px;
+    padding-top:calc(10px + env(safe-area-inset-top))}
+  .viewer-head-main{flex:1 1 100%}
+  .viewer-title{font-size:15px}
+  .viewer-meta{white-space:normal;font-size:11px;line-height:1.4;
+    display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .viewer-actions{flex:1 1 100%;justify-content:space-between}
+  .viewer-actions a{flex:1}
+  .viewer-actions a button{width:100%}
+  .viewer-search{gap:6px}
+  .viewer-search input{flex:1 1 100%;min-width:0}
+  .vs-count{min-width:0;margin-right:auto}
+  .viewer-search button.small{padding:5px 10px}
+  .viewer-img-wrap{padding:8px}
+  .viewer-sheet{margin:8px;padding:12px}
+}

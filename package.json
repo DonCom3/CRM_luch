@@ -7,7 +7,7 @@
   "private": true,
   "scripts": {
     "start": "node server.js",
-    "test": "node test/smoke.js && node test/push.js && node test/doc-search.js && node test/supply.js"
+    "test": "node test/smoke.js && node test/push.js && node test/doc-search.js && node test/supply.js && node test/chats.js"
   },
   "type": "commonjs",
   "version": "1.0.0"

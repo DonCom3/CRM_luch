@@ -276,6 +276,35 @@ function unreadFor(user, dealId) {
   return db.prepare(`SELECT COUNT(*) AS n FROM deal_messages
     WHERE deal_id=? AND deleted_at IS NULL AND id>? AND login<>?`).get(dealId, last, user.login).n;
 }
+/* Вкладка «Чаты»: все доступные пользователю чаты объектов с последним
+   сообщением и непрочитанными. Тот же доступ, что у чата сделки:
+   admin — все, manager — свои/подключённые. Сортировка: сначала
+   непрочитанные, затем по времени последнего сообщения. */
+function chatsList(user) {
+  const deals = db.prepare(`SELECT d.*, c.name AS client_name FROM deals d
+    LEFT JOIN clients c ON c.id=d.client_id AND c.deleted_at IS NULL
+    WHERE d.deleted_at IS NULL`).all().filter(d => canAccessDeal(user, d));
+  const chats = deals.map(d => {
+    const last = db.prepare(`SELECT msg.id, msg.login, msg.text, msg.created_at, msg.file_id,
+        f.filename AS file_name
+      FROM deal_messages msg LEFT JOIN deal_files f ON f.id=msg.file_id AND f.deleted_at IS NULL
+      WHERE msg.deal_id=? AND msg.deleted_at IS NULL ORDER BY msg.id DESC LIMIT 1`).get(d.id);
+    return { deal_id: d.id, title: d.title, client_id: d.client_id,
+      client_name: d.client_name || '', service: d.service || '', stage: d.stage,
+      created_by: d.created_by, updated_at: d.updated_at,
+      participants: participantsOf(d.id).map(x => x.login),
+      can_manage_participants: canManageParticipants(user, d),
+      unread: unreadFor(user, d.id),
+      last_message: last ? { id: last.id, login: last.login,
+        text: (last.text || '').slice(0, 200), file_id: last.file_id,
+        file_name: last.file_name || '', created_at: last.created_at } : null };
+  });
+  chats.sort((a, b) =>
+    ((b.unread > 0) - (a.unread > 0)) ||
+    String(b.last_message?.created_at || '').localeCompare(String(a.last_message?.created_at || '')) ||
+    String(b.updated_at || '').localeCompare(String(a.updated_at || '')));
+  return { chats, total_unread: chats.reduce((s, c) => s + c.unread, 0) };
+}
 /* ---------- пуш-уведомления: получатели событий ---------- */
 const adminLogins = () => db.prepare("SELECT login FROM users WHERE role='admin' AND disabled=0").all().map(x => x.login);
 /* Сообщение/стадия по сделке: участники + создатель + admin, кроме автора */
@@ -479,6 +508,7 @@ async function api(req, res, url) {
     return send(res, 403, { error: 'Запрос отклонён (CSRF-защита)' });
 
   if (p === '/api/state' && method === 'GET') return send(res, 200, state(user));
+  if (p === '/api/chats' && method === 'GET') return send(res, 200, chatsList(user));
 
   /* веб-пуш подписки текущего пользователя */
   if (p === '/api/push/subscribe' && method === 'POST') {
