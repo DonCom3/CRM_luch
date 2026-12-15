@@ -44,6 +44,12 @@ function assert(cond, msg) { if (!cond) throw new Error('FAIL: ' + msg); console
     assert(r.status === 200, 'пароль сменён');
     r = await req('/api/clients', { method: 'POST', body: { name: 'ООО Тест', contact: 'Иван', phone: '+7 900 000-00-00' } });
     assert(r.status === 201, 'клиент создан'); const clientId = r.data.id;
+    r = await req('/api/clients', { method: 'POST', body: { name: 'Плохой телефон', phone: '12345' } });
+    assert(r.status === 400, 'телефон не в формате +7(XXX)XXX-XX-XX отклонён');
+    r = await req('/api/clients', { method: 'POST', body: { name: 'Плохая почта', email: 'bezsobaki.ru' } });
+    assert(r.status === 400, 'email без @ отклонён');
+    r = await req('/api/clients', { method: 'POST', body: { name: 'Городской', phone: '8 (495) 678-90-12' } });
+    assert(r.status === 201, 'городской телефон нормализуется в +7(495)678-90-12');
     r = await req('/api/deals', { method: 'POST', body: { title: 'Склад Тест', client_id: clientId,
       service: 'Аудит', address: 'Москва, ул. Тестовая, 1', area: 1200, amount: 150000, source: 'Сайт',
       next_step: 'Позвонить', next_step_date: '2999-01-01', stage: 'work', contract_amount: 150000, paid: 50000,

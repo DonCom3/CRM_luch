@@ -231,6 +231,40 @@ function diffSummary(before, after, fields) {
   return parts.join('; ');
 }
 
+/* Валидация клиента: телефон только в формате +7(XXX)XXX-XX-XX (мобильный или рабочий),
+   email только с @ и доменом, ограничения длины полей. */
+function normalizePhone(raw) {
+  const digits = String(raw || '').replace(/\D/g, '');
+  if (!digits) return '';
+  let d = digits;
+  if (d.length === 10) d = '7' + d;
+  if (d.length === 11 && d[0] === '8') d = '7' + d.slice(1);
+  if (d.length !== 11 || d[0] !== '7') return null;
+  const code = d.slice(1,4);
+  if (!/^[3-9]\d\d$/.test(code)) return null; // мобильные 9xx, городские 3xx/4xx/8xx
+  return `+7(${code})${d.slice(4,7)}-${d.slice(7,9)}-${d.slice(9,11)}`;
+}
+function validateClient(b, existing = {}) {
+  const c = { ...existing };
+  if (b.name !== undefined) c.name = str(b.name, 200);
+  if (!c.name || c.name.length < 2) return { error: 'Название клиента — от 2 до 200 символов' };
+  if (b.contact !== undefined) c.contact = str(b.contact, 100);
+  if (b.note !== undefined) c.note = str(b.note, 500);
+  if (b.phone !== undefined) {
+    const p = normalizePhone(b.phone);
+    if (p === null) return { error: 'Телефон должен быть в формате +7(XXX)XXX-XX-XX, например +7(985)000-00-00 или +7(495)000-00-00' };
+    c.phone = p;
+  }
+  if (b.email !== undefined) {
+    const e = str(b.email, 100).toLowerCase();
+    if (e && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e))
+      return { error: 'Email должен быть в формате name@company.ru (с символом @ и доменом)' };
+    c.email = e;
+  }
+  if (!c.phone && !c.email) return { error: 'Укажите телефон или email клиента' };
+  return { client: c };
+}
+
 /* ---------- маршруты API ---------- */
 async function api(req, res, url) {
   const p = url.pathname;
@@ -291,12 +325,14 @@ async function api(req, res, url) {
 
   /* клиенты */
   if (p === '/api/clients' && method === 'POST') {
-    const b = await readBody(req); const name = str(b.name, 200);
-    if (!name) return send(res, 400, { error: 'Нужно название клиента' });
+    const b = await readBody(req);
+    const v = validateClient(b);
+    if (v.error) return send(res, 400, { error: v.error });
+    const c = v.client;
     const r = db.prepare(`INSERT INTO clients(name,contact,phone,email,note,created_by,updated_by,created_at,updated_at)
-      VALUES(?,?,?,?,?,?,?,?,?)`).run(name, str(b.contact), str(b.phone,64), str(b.email,200), str(b.note,1000),
+      VALUES(?,?,?,?,?,?,?,?,?)`).run(c.name, c.contact || '', c.phone || '', c.email || '', c.note || '',
       user.login, user.login, now(), now());
-    audit(user.login, 'create', 'client', Number(r.lastInsertRowid), `Создан клиент «${name}»`);
+    audit(user.login, 'create', 'client', Number(r.lastInsertRowid), `Создан клиент «${c.name}»`);
     return send(res, 201, { id: Number(r.lastInsertRowid) });
   }
   let m = p.match(/^\/api\/clients\/(\d+)$/);
@@ -310,8 +346,10 @@ async function api(req, res, url) {
       return send(res, 200, { ok: true });
     }
     const b = await readBody(req);
-    const next = { name: str(b.name,200) || cur.name, contact: str(b.contact), phone: str(b.phone,64),
-      email: str(b.email,200), note: str(b.note,1000) };
+    const v = validateClient(b, cur);
+    if (v.error) return send(res, 400, { error: v.error });
+    const next = { name: v.client.name, contact: v.client.contact || '', phone: v.client.phone || '',
+      email: v.client.email || '', note: v.client.note || '' };
     db.prepare('UPDATE clients SET name=?,contact=?,phone=?,email=?,note=?,updated_by=?,updated_at=? WHERE id=?')
       .run(next.name, next.contact, next.phone, next.email, next.note, user.login, now(), id);
     audit(user.login, 'update', 'client', id, `Клиент «${cur.name}»: ` + diffSummary(cur, next, Object.keys(next)));

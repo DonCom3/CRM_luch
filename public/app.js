@@ -136,7 +136,7 @@ function modal(html) {
 }
 function closeModal() { $('#modal-root').innerHTML = ''; }
 const field = (label, inner) => `<div><label>${label}</label>${inner}</div>`;
-const inp = (id, val = '', type = 'text') => `<input id="${id}" type="${type}" value="${esc(val ?? '')}">`;
+const inp = (id, val = '', type = 'text', attrs = '') => `<input id="${id}" type="${type}" value="${esc(val ?? '')}" ${attrs}>`;
 const sel = (id, options, val) => `<select id="${id}">${options.map(([v,l]) =>
   `<option value="${esc(v)}" ${String(v)===String(val ?? '')?'selected':''}>${esc(l)}</option>`).join('')}</select>`;
 
@@ -288,16 +288,36 @@ function viewClients() {
 }
 function clientForm(c = {}) {
   modal(`<h2>${c.id ? 'Клиент' : 'Новый клиент'}</h2><div class="grid2">
-    ${field('Название *', inp('c-name', c.name))}${field('Контактное лицо', inp('c-contact', c.contact))}
-    ${field('Телефон', inp('c-phone', c.phone))}${field('Email', inp('c-email', c.email, 'email'))}
-    ${field('Примечание', inp('c-note', c.note))}</div>
+    ${field('Название *', inp('c-name', c.name, 'text', 'maxlength="200"'))}
+    ${field('Контактное лицо', inp('c-contact', c.contact, 'text', 'maxlength="100"'))}
+    ${field('Телефон +7(XXX)XXX-XX-XX', inp('c-phone', c.phone, 'tel', 'maxlength="16" inputmode="tel" placeholder="+7(985)000-00-00 или +7(495)000-00-00"'))}
+    ${field('Email', inp('c-email', c.email, 'email', 'maxlength="100" placeholder="name@company.ru"'))}
+    ${field('Примечание', inp('c-note', c.note, 'text', 'maxlength="500"'))}</div>
     <div class="err" id="c-err"></div>
     <div style="display:flex;gap:10px"><button class="primary" id="c-save">Сохранить</button>
     <button id="c-cancel">Отмена</button></div>`);
+  $('#c-phone').oninput = e => {
+    let d = e.target.value.replace(/\D/g, '');
+    if (d.startsWith('8')) d = '7' + d.slice(1);
+    if (d && !d.startsWith('7')) d = '7' + d;
+    d = d.slice(0, 11);
+    let out = d ? '+7' : '';
+    if (d.length > 1) out += '(' + d.slice(1, 4);
+    if (d.length >= 4) out += ')';
+    if (d.length > 4) out += d.slice(4, 7);
+    if (d.length > 7) out += '-' + d.slice(7, 9);
+    if (d.length > 9) out += '-' + d.slice(9, 11);
+    e.target.value = out;
+  };
   $('#c-cancel').onclick = closeModal;
   $('#c-save').onclick = async () => {
-    const body = { name:$('#c-name').value, contact:$('#c-contact').value, phone:$('#c-phone').value,
-      email:$('#c-email').value, note:$('#c-note').value };
+    const body = { name:$('#c-name').value.trim(), contact:$('#c-contact').value.trim(), phone:$('#c-phone').value.trim(),
+      email:$('#c-email').value.trim(), note:$('#c-note').value.trim() };
+    if (body.phone && !/^\+7\([3-9]\d\d\)\d{3}-\d{2}-\d{2}$/.test(body.phone)) {
+      $('#c-err').textContent = 'Телефон должен быть в формате +7(XXX)XXX-XX-XX'; return; }
+    if (body.email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(body.email)) {
+      $('#c-err').textContent = 'Email должен быть в формате name@company.ru'; return; }
+    if (!body.phone && !body.email) { $('#c-err').textContent = 'Укажите телефон или email клиента'; return; }
     try { if (c.id) await api('/api/clients/' + c.id, { method:'PUT', body });
       else await api('/api/clients', { method:'POST', body });
       closeModal(); await load();
