@@ -360,28 +360,143 @@ function viewTasks() {
   });
 }
 
+let analyticsPeriod = 'all';
 async function viewAnalytics() {
   const a = await api('/api/analytics');
-  const block = (title, inner) => `<div class="list glass" style="margin-bottom:12px"><h2>${title}</h2>${inner || '<div class="muted">Нет данных</div>'}</div>`;
-  const counts = obj => Object.entries(obj).map(([k,v]) =>
-    `<div class="row"><span style="flex:1">${esc(k)}</span><b>${v}</b></div>`).join('');
-  $('#view').innerHTML =
-    block('Услуги: сделки и суммы', (a.services||[]).map(x => `<div class="row"><span style="flex:1">${esc(x.service)}</span>
-      <span class="muted">в работе: ${x.active} · всего: ${x.count}</span><b>${money(x.sum)}</b></div>`).join('')) +
-    block('Источники заявок', counts(a.sources)) +
-    block('Причины отказа', counts(a.refusals)) +
-    block('Сроки договоров: приближаются и истекли', (a.deadlines||[]).map(d => `<div class="row"><span style="flex:1">${esc(d.title)}</span>
-      <b class="${d.alert==='overdue' ? 'overdue' : ''}">${d.alert==='overdue' ? 'срок истёк — нужно ДС о продлении' : d.alert==='no_date' ? 'нет даты окончания' : 'осталось ' + d.days_left + ' дн. до ' + d.contract_end_date}</b></div>`).join('')) +
-    block('ТО за текущий месяц не выполнено', (a.to_pending||[]).map(d => `<div class="row"><span style="flex:1">${esc(d.title)}</span>
-      <b class="overdue">выполнить до ${d.to_month_end}</b></div>`).join('')) +
-    block('Долги клиентов (по договорам, срок наступил)', a.debts.map(d => `<div class="row"><span style="flex:1">${esc(d.title)}</span>
-      <b class="overdue">${money(d.debt)}</b><span class="muted">${d.next_payment_date || ''}</span></div>`).join('')) +
-    block('Зависшие объекты', a.stalled.map(d => `<div class="row"><span style="flex:1">${esc(d.title)}</span>
-      <span class="badge">${STAGE_LABELS[d.stage]}</span><span class="muted">${esc(d.next_step || 'нет шага')} ${d.next_step_date || ''}</span></div>`).join('')) +
-    block('Сроки предписаний МЧС', a.prescriptions.map(d => `<div class="row"><span style="flex:1">${esc(d.title)}</span>
-      <b class="${d.overdue ? 'overdue' : ''}">${d.deadline}</b></div>`).join(''));
-}
+  const now = new Date();
+  const inPeriod = d => {
+    if (analyticsPeriod === 'all') return true;
+    const t = new Date(d.created_at);
+    if (analyticsPeriod === 'month') return t.getFullYear() === now.getFullYear() && t.getMonth() === now.getMonth();
+    if (analyticsPeriod === 'quarter') return t.getFullYear() === now.getFullYear() &&
+      Math.floor(t.getMonth() / 3) === Math.floor(now.getMonth() / 3);
+    return t.getFullYear() === now.getFullYear();
+  };
+  const deals = S.deals.filter(inPeriod);
+  const active = deals.filter(d => d.stage !== 'done' && d.stage !== 'refusal');
+  const funnelSum = active.reduce((s, d) => s + (d.amount || 0), 0);
+  const debtSum = S.deals.reduce((s, d) => s + (d.debt || 0), 0);
+  const receivable = S.deals.reduce((s, d) => s + Math.max(0, (d.unpaid || 0) - (d.debt || 0)), 0);
+  const stalled = S.deals.filter(d => d.stalled);
+  const todayStr = now.toISOString().slice(0, 10);
+  const tasksToday = S.tasks.filter(t => !t.done && t.due_date && t.due_date <= todayStr).length;
+  const signals = [];
+  for (const d of (a.deadlines || [])) signals.push({ tone: d.alert === 'overdue' ? 'red' : 'gold',
+    text: d.alert === 'overdue' ? `Срок договора истёк: «${d.title}» — нужно ДС о продлении сроков`
+      : d.alert === 'no_date' ? `Нет даты окончания договора: «${d.title}»`
+      : `До конца договора ${d.days_left} дн.: «${d.title}»` });
+  for (const d of (a.to_pending || [])) signals.push({ tone: 'red',
+    text: `ТО за месяц не выполнено: «${d.title}» — выполнить до ${d.to_month_end}` });
+  for (const d of (a.debts || [])) signals.push({ tone: 'red', text: `Долг клиента ${money(d.debt)}: «${d.title}»` });
+  for (const d of (a.stalled || [])) signals.push({ tone: 'gold', text: `Завис объект: «${d.title}» (${STAGE_LABELS[d.stage]})` });
+  for (const d of (a.prescriptions || []).filter(x => x.overdue)) signals.push({ tone: 'red',
+    text: `Предписание МЧС просрочено: «${d.title}» — срок был ${d.deadline}` });
 
+  /* Кольцо-реактор воронки по стадиям */
+  const stageColors = { new:'#38e1ff', survey:'#4da3ff', proposal:'#8b7bff', contract:'#ffb03d', work:'#ff7a3d', done:'#3ddc97' };
+  const stageData = S.meta.stages.filter(s => s !== 'refusal').map(s => {
+    const ds = deals.filter(d => d.stage === s);
+    return { stage: s, label: STAGE_LABELS[s], count: ds.length, sum: ds.reduce((x, d) => x + (d.amount || 0), 0) };
+  });
+  const ringTotal = Math.max(1, stageData.reduce((s, x) => s + x.sum, 0));
+  const R = 84, C = 2 * Math.PI * R;
+  let offset = 0;
+  const segments = stageData.map(x => {
+    const frac = x.sum / ringTotal;
+    const seg = `<circle class="ring-seg" data-stage="${x.stage}" cx="110" cy="110" r="${R}" fill="none"
+      stroke="${stageColors[x.stage]}" stroke-width="22" stroke-dasharray="${Math.max(0, frac * C - 3)} ${C}"
+      stroke-dashoffset="${-offset * C}" transform="rotate(-90 110 110)"><title>${x.label}: ${x.count} · ${money(x.sum)}</title></circle>`;
+    offset += frac; return seg;
+  }).join('');
+  const conv = i => i === 0 || !stageData[i - 1].count ? '—'
+    : Math.min(100, Math.round(stageData[i].count / stageData[i - 1].count * 100)) + '%';
+
+  const maxService = Math.max(1, ...(a.services || []).map(x => x.sum));
+  const chain = ['Проектирование', 'Монтаж', 'ТО'];
+  const servicesHtml = (a.services || []).map(x => `
+    <div class="j-bar-row ${chain.includes(x.service) ? 'chain' : ''}">
+      <span class="j-bar-label">${esc(x.service)}</span>
+      <span class="j-bar"><i style="width:${Math.round(x.sum / maxService * 100)}%"></i></span>
+      <span class="j-bar-val">${x.active} в работе · ${money(x.sum)}</span></div>`).join('');
+
+  /* Деньги по месяцам заключения договоров, последние 6 месяцев */
+  const months = [];
+  for (let i = 5; i >= 0; i--) {
+    const dt = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    const key = dt.toISOString().slice(0, 7);
+    const ds = S.deals.filter(d => (d.contract_date || '').startsWith(key));
+    months.push({ label: dt.toLocaleDateString('ru-RU', { month: 'short' }),
+      sum: ds.reduce((s, d) => s + (d.contract_amount || 0), 0),
+      paid: ds.reduce((s, d) => s + (d.paid || 0), 0) });
+  }
+  const maxMonth = Math.max(1, ...months.map(m => m.sum));
+  const moneyHtml = months.map(m => `<div class="j-col">
+      <div class="j-col-bars"><i class="sum" style="height:${Math.round(m.sum / maxMonth * 100)}%" title="Договоры: ${money(m.sum)}"></i>
+      <i class="paid" style="height:${Math.round(m.paid / maxMonth * 100)}%" title="Оплачено: ${money(m.paid)}"></i></div>
+      <span>${m.label}</span></div>`).join('');
+
+  const radar = [...(a.deadlines || []).filter(d => d.contract_end_date).map(d => ({
+      title: d.title, date: d.contract_end_date, days: d.days_left, kind: 'договор' })),
+    ...(a.prescriptions || []).map(d => ({ title: d.title, date: d.deadline,
+      days: Math.round((new Date(d.deadline) - new Date(todayStr)) / 864e5), kind: 'предписание МЧС' }))]
+    .sort((x, y) => x.days - y.days).slice(0, 8);
+  const counts = obj => Object.entries(obj).sort((x, y) => y[1] - x[1]).map(([k, v]) =>
+    `<div class="row"><span style="flex:1">${esc(k)}</span><b class="j-num">${v}</b></div>`).join('')
+    || '<div class="muted">Нет данных</div>';
+
+  $('#view').innerHTML = `<div class="jarvis">
+    <div class="j-head glass">
+      <div><div class="j-title">ЛУЧ · АНАЛИТИКА</div>
+      <div class="muted">${now.toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' })} ·
+        ${signals.length ? `<span class="overdue">сигналов внимания: ${signals.length}</span>` : 'все системы в норме'}</div></div>
+      <div class="j-period">${[['month','Месяц'],['quarter','Квартал'],['year','Год'],['all','Всё время']]
+        .map(([k, l]) => `<button data-period="${k}" class="${analyticsPeriod === k ? 'active' : ''}">${l}</button>`).join('')}</div>
+    </div>
+    <div class="j-kpis">
+      ${[[active.length, 'объектов в работе'], [money(funnelSum), 'сумма воронки'],
+         [money(debtSum), 'долги по договорам'], [money(receivable), 'к получению по договорам'],
+         [stalled.length, 'зависших объектов'], [tasksToday, 'задач на сегодня']]
+        .map(([v, l]) => `<div class="j-kpi glass"><div class="j-num j-kpi-v">${v}</div><div class="muted">${l}</div></div>`).join('')}
+    </div>
+    <div class="j-grid">
+      <section class="j-panel glass j-ring-panel"><h2>Воронка</h2>
+        <div class="j-ring-wrap">
+          <svg viewBox="0 0 220 220" class="j-ring">
+            <circle cx="110" cy="110" r="${R}" fill="none" stroke="rgba(120,180,255,.12)" stroke-width="22"/>
+            ${segments}
+            <circle cx="110" cy="110" r="58" fill="none" stroke="rgba(56,225,255,.35)" stroke-width="1" stroke-dasharray="4 6"/>
+          </svg>
+          <div class="j-ring-center"><div class="j-num">${money(funnelSum)}</div><div class="muted">воронка · ${active.length} объектов</div></div>
+        </div>
+        <div id="j-stage-info" class="muted" style="text-align:center">Нажмите на сегмент кольца или стадию</div>
+        ${stageData.map((x, i) => `<div class="row j-stage" data-stage="${x.stage}" style="cursor:pointer">
+          <span class="j-dot" style="background:${stageColors[x.stage]}"></span>
+          <span style="flex:1">${x.label}</span><span class="muted">конв. ${conv(i)}</span>
+          <b class="j-num">${x.count} · ${money(x.sum)}</b></div>`).join('')}
+      </section>
+      <section class="j-panel glass"><h2>Сигналы Джарвиса</h2>
+        ${signals.length ? signals.map(s => `<div class="j-signal ${s.tone}">${esc(s.text)}</div>`).join('')
+          : '<div class="muted">Сигналов нет: сроки, ТО и долги под контролем.</div>'}
+        <h2 style="margin-top:18px">Радар сроков</h2>
+        ${radar.length ? radar.map(r => `<div class="row"><span style="flex:1">${esc(r.title)}
+          <span class="muted">· ${r.kind}</span></span>
+          <b class="j-num ${r.days < 0 ? 'overdue' : ''}">${r.days < 0 ? 'просрочено ' + (-r.days) + ' дн.' : r.days + ' дн.'}</b>
+          <span class="muted">${r.date}</span></div>`).join('') : '<div class="muted">Ближайших сроков нет</div>'}
+      </section>
+      <section class="j-panel glass"><h2>Услуги</h2>
+        <div class="muted" style="margin-bottom:8px">Цепочка: Проектирование → Монтаж → ТО</div>${servicesHtml}</section>
+      <section class="j-panel glass"><h2>Деньги по месяцам</h2>
+        <div class="muted">Договоры (оранжевый) и оплачено (голубой), по дате заключения</div>
+        <div class="j-chart">${moneyHtml}</div></section>
+      <section class="j-panel glass"><h2>Источники заявок</h2>${counts(a.sources)}</section>
+      <section class="j-panel glass"><h2>Причины отказа</h2>${counts(a.refusals)}</section>
+    </div></div>`;
+  document.querySelectorAll('[data-period]').forEach(b => b.onclick = () => { analyticsPeriod = b.dataset.period; viewAnalytics(); });
+  document.querySelectorAll('.j-stage, .ring-seg').forEach(el => el.onclick = () => {
+    const x = stageData.find(s => s.stage === el.dataset.stage);
+    if (x) $('#j-stage-info').innerHTML = `<b>${x.label}</b>: ${x.count} объектов · ${money(x.sum)}`;
+  });
+}
 async function viewJournal() {
   const a = await api('/api/audit');
   const ACTION = { create:'создал', update:'изменил', delete:'удалил', login:'вошёл', login_failed:'ошибка входа',
