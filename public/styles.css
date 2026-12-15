@@ -210,3 +210,39 @@ background:rgba(46,32,20,.96);overflow:hidden}
 .online-dot.on{background:#3ddc97;box-shadow:0 0 8px rgba(61,220,151,.8)}
 #presence-ui{display:inline-flex}
 @media(max-width:760px){#presence-ui button{padding:6px 10px;font-size:12px}}
+
+/* Поиск по открытому документу */
+.viewer-search{display:flex;gap:6px;align-items:center;padding:8px 16px;flex-wrap:wrap;
+border-bottom:1px solid rgba(255,225,195,.14);background:rgba(30,20,12,.35)}
+.viewer-search input{flex:1;min-width:170px;border-radius:99px;padding:7px 14px}
+.vs-count{white-space:nowrap;font-size:13px;min-width:64px;text-align:center}
+.viewer-note{padding:8px 16px;font-size:13px;color:#ffd9a8;
+background:rgba(255,150,50,.12);border-bottom:1px solid rgba(255,225,195,.14)}
+.viewer-results{max-height:176px;overflow:auto;border-bottom:1px solid rgba(255,225,195,.18);
+background:rgba(24,16,9,.65);padding:6px}
+.vs-result{display:block;width:100%;text-align:left;border-radius:10px;border:1px solid transparent;
+background:transparent;color:#fff7ee;padding:7px 10px;font-size:13px;line-height:1.45}
+.vs-result:hover{background:rgba(255,235,214,.10)}
+.vs-result.active{background:rgba(255,150,50,.20);border-color:rgba(255,170,80,.45)}
+.vs-result mark,.doc-hit{background:#ffe08a;color:#241a12;border-radius:2px;padding:0 1px}
+.vs-result.active mark,.doc-hit.active{background:#ff9a3d}
+.vs-label{display:inline-block;margin-right:8px;padding:0 8px;border-radius:99px;font-size:11px;
+font-weight:700;background:rgba(255,170,80,.25);color:#ffd9a8;vertical-align:1px}
+/* PDF через pdf.js: страницы + текстовый слой для поиска */
+.pdf-pages{display:flex;flex-direction:column;align-items:center;gap:18px;padding:18px 10px}
+.pdf-page{position:relative;background:#fff;border-radius:4px;flex:none;
+box-shadow:0 6px 28px rgba(0,0,0,.45);overflow:hidden}
+.pdf-page canvas{display:block}
+.pdf-page-num{position:absolute;top:6px;right:10px;z-index:3;font-size:11px;color:#8a7a68;
+background:rgba(255,255,255,.75);padding:1px 8px;border-radius:99px;pointer-events:none}
+.pdf-text-layer{position:absolute;inset:0;overflow:hidden;line-height:1;z-index:2}
+.pdf-text-layer span{position:absolute;white-space:pre;color:transparent;transform-origin:0 0;
+cursor:text;border-radius:2px}
+.pdf-text-layer span.pdf-hit{background:rgba(255,214,90,.55)}
+.pdf-text-layer span.pdf-hit-active{background:rgba(255,140,40,.65)}
+@media(max-width:760px){
+  .viewer-search{padding:8px 10px}
+  .viewer-search input{min-width:130px;font-size:16px}
+  .viewer-results{max-height:34dvh}
+  .pdf-pages{padding:10px 4px;gap:12px}
+}

@@ -1083,6 +1083,398 @@ async function docxPreviewHtml(buf) {
     tables.map(rows => `<table class="viewer-table">${rows.map(r =>
       `<tr>${r.map(c => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</table>`).join('');
 }
+/* ---------- поиск по открытому документу ---------- */
+/* doc-search-pure:start — чистая логика, проверяется test/doc-search.js */
+function foldSearch(s) { return String(s ?? '').toLowerCase().replace(/ё/g, 'е'); }
+function findMatchesInText(text, query) {
+  const q = foldSearch(String(query || '').trim());
+  if (q.length < 2) return [];
+  const hay = foldSearch(text), out = [];
+  let i = hay.indexOf(q);
+  while (i !== -1) { out.push({ start: i, end: i + q.length }); i = hay.indexOf(q, i + Math.max(1, q.length)); }
+  return out;
+}
+function makeSnippet(text, start, end, radius = 75) {
+  const s = String(text ?? '');
+  let from = Math.max(0, start - radius), to = Math.min(s.length, end + radius);
+  const nlBefore = s.lastIndexOf('\n', start - 1);
+  if (nlBefore >= from) from = nlBefore + 1;
+  const nlAfter = s.indexOf('\n', end);
+  if (nlAfter !== -1 && nlAfter < to) to = nlAfter;
+  const clean = x => x.replace(/\s+/g, ' ');
+  return {
+    before: (from > 0 ? '…' : '') + clean(s.slice(from, start)),
+    hit: clean(s.slice(start, end)),
+    after: clean(s.slice(end, to)) + (to < s.length ? '…' : ''),
+  };
+}
+function searchBlocks(blocks, query) {
+  const out = [];
+  (blocks || []).forEach((b, bi) => {
+    for (const m of findMatchesInText(b.text, query))
+      out.push({ block: bi, label: b.label || '', start: m.start, end: m.end,
+        snippet: makeSnippet(b.text, m.start, m.end) });
+  });
+  return out;
+}
+function htmlToText(html) {
+  return String(html ?? '')
+    .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<(?:br|\/p|\/div|\/tr|\/li|\/h[1-6]|\/section|\/article)[^>]*>/gi, '\n')
+    .replace(/<\/(?:td|th)>/gi, ' · ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/gi, ' ').replace(/&lt;/gi, '<').replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"').replace(/&#39;|&apos;/gi, "'")
+    .replace(/&#x([0-9a-fA-F]+);/g, (m, h) => String.fromCodePoint(parseInt(h, 16)))
+    .replace(/&#(\d+);/g, (m, d) => String.fromCodePoint(parseInt(d, 10)))
+    .replace(/&amp;/gi, '&')
+    .replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n').trim();
+}
+function pdfItemsToText(items) {
+  let text = ''; const ranges = [];
+  (items || []).forEach((it, idx) => {
+    const str = String(it && it.str || '');
+    if (!str) return;
+    if (text && !/[\s]$/.test(text) && !/^[\s.,;:!?%)\]]/.test(str)) text += ' ';
+    const start = text.length;
+    text += str;
+    ranges.push({ start, end: text.length, itemIndex: idx });
+    if (it.hasEOL) text += '\n';
+  });
+  return { text, ranges };
+}
+/* doc-search-pure:end */
+
+/* Скрипт, который внедряется в HTML-КП внутри iframe (sandbox без доступа к CRM):
+   получает запрос поиском через postMessage, подсвечивает и прокручивает к совпадению. */
+function kpSearchInjected() {
+  function fold(s) { return String(s || '').toLowerCase().replace(/ё/g, 'е'); }
+  function clear() {
+    document.querySelectorAll('mark.crm-hit').forEach(m => {
+      m.replaceWith(document.createTextNode(m.textContent));
+    });
+    document.body.normalize();
+  }
+  window.addEventListener('message', e => {
+    const d = e.data || {};
+    if (d.type !== 'crm-doc-search') return;
+    clear();
+    const q = fold(String(d.query || '').trim());
+    if (q.length < 2) return;
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
+      acceptNode(n) {
+        const p = n.parentElement;
+        if (!p || /^(SCRIPT|STYLE|NOSCRIPT)$/.test(p.tagName) || !n.nodeValue.trim())
+          return NodeFilter.FILTER_REJECT;
+        return NodeFilter.FILTER_ACCEPT;
+      },
+    });
+    const nodes = []; let n;
+    while ((n = walker.nextNode())) nodes.push(n);
+    const marks = [];
+    for (const node of nodes) {
+      const hay = fold(node.nodeValue), hits = [];
+      let i = hay.indexOf(q);
+      while (i !== -1) { hits.push([i, i + q.length]); i = hay.indexOf(q, i + q.length); }
+      const local = [];
+      for (let k = hits.length - 1; k >= 0; k--) {
+        node.splitText(hits[k][1]);
+        const hitNode = node.splitText(hits[k][0]);
+        const mark = document.createElement('mark');
+        mark.className = 'crm-hit';
+        mark.style.cssText = 'background:#ffe08a;color:inherit;border-radius:2px;padding:0 1px';
+        hitNode.replaceWith(mark); mark.appendChild(hitNode);
+        local.unshift(mark);
+      }
+      marks.push(...local);
+    }
+    const active = marks[Math.min(Math.max(0, d.active || 0), marks.length - 1)];
+    if (active) {
+      active.style.background = '#ff9a3d';
+      active.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }
+  });
+}
+
+function initViewerSearch(root, body, ext) {
+  const bar = root.querySelector('#viewer-search');
+  const resultsEl = root.querySelector('#viewer-results');
+  const noteEl = root.querySelector('#viewer-note');
+  const dummy = { setDom() {}, setPdf() {}, setHtml() {}, unavailable() {}, hide() {} };
+  if (!['pdf', 'html', 'txt', 'docx', 'xlsx', 'xls'].includes(ext)) {
+    bar.remove(); resultsEl.remove(); noteEl.remove();
+    return dummy;
+  }
+  const input = root.querySelector('#vs-input');
+  const countEl = root.querySelector('#vs-count');
+  const st = { mode: 'loading', matches: [], active: -1, query: '', listOpen: true,
+    pdfPages: [], htmlFrame: null, htmlText: '', highlightedSpans: [] };
+
+  const setNote = msg => { noteEl.hidden = !msg; noteEl.textContent = msg || ''; };
+  function updateCount() {
+    if (st.mode === 'loading') countEl.textContent = 'загружаю…';
+    else if (st.query.trim().length === 1) countEl.textContent = 'минимум 2 символа';
+    else if (!st.query.trim()) countEl.textContent = '';
+    else if (!st.matches.length) countEl.textContent = 'не найдено';
+    else countEl.textContent = `${st.active + 1} из ${st.matches.length}`;
+  }
+  function renderResults() {
+    const show = st.listOpen && st.matches.length > 0;
+    resultsEl.hidden = !show;
+    root.querySelector('#vs-list').textContent = st.listOpen ? 'Фрагменты ▾' : 'Фрагменты ▸';
+    if (!show) { resultsEl.innerHTML = ''; return; }
+    const cap = 200;
+    resultsEl.innerHTML = st.matches.slice(0, cap).map((m, i) =>
+      `<button class="vs-result${i === st.active ? ' active' : ''}" data-i="${i}">${
+        m.label ? `<span class="vs-label">${esc(m.label)}</span>` : ''
+      }${esc(m.snippet.before)}<mark>${esc(m.snippet.hit)}</mark>${esc(m.snippet.after)}</button>`).join('') +
+      (st.matches.length > cap ? `<div class="muted" style="padding:6px 10px">Показаны первые ${cap} фрагментов, листайте стрелками.</div>` : '');
+    resultsEl.querySelectorAll('.vs-result').forEach(b =>
+      b.onclick = () => gotoMatch(Number(b.dataset.i)));
+    const act = resultsEl.querySelector('.vs-result.active');
+    if (act) act.scrollIntoView({ block: 'nearest' });
+  }
+  function clearDomMarks() {
+    body.querySelectorAll('mark.doc-hit').forEach(m =>
+      m.replaceWith(document.createTextNode(m.textContent)));
+    body.normalize();
+  }
+  function highlightDom(query) {
+    clearDomMarks();
+    const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT, {
+      acceptNode(n) {
+        const p = n.parentElement;
+        if (!p || /^(SCRIPT|STYLE)$/.test(p.tagName) || !n.nodeValue.trim())
+          return NodeFilter.FILTER_REJECT;
+        return NodeFilter.FILTER_ACCEPT;
+      },
+    });
+    const nodes = []; let n;
+    while ((n = walker.nextNode())) nodes.push(n);
+    const blocks = nodes.map(node => {
+      const sheet = node.parentElement.closest('.viewer-sheet');
+      const h = sheet && sheet.querySelector('h4');
+      return { text: node.nodeValue, label: h ? h.textContent : '' };
+    });
+    const matches = searchBlocks(blocks, query);
+    const byNode = new Map();
+    matches.forEach(m => {
+      if (!byNode.has(m.block)) byNode.set(m.block, []);
+      byNode.get(m.block).push(m);
+    });
+    byNode.forEach((ms, bi) => {
+      const node = nodes[bi];
+      [...ms].sort((a, b) => b.start - a.start).forEach(m => {
+        node.splitText(m.end);
+        const hitNode = node.splitText(m.start);
+        const mark = document.createElement('mark');
+        mark.className = 'doc-hit';
+        hitNode.replaceWith(mark); mark.appendChild(hitNode);
+        m.el = mark;
+      });
+    });
+    return matches;
+  }
+  function highlightPdf(query) {
+    st.highlightedSpans.forEach(s => s.classList.remove('pdf-hit', 'pdf-hit-active'));
+    st.highlightedSpans = [];
+    const matches = searchBlocks(st.pdfPages.map(p => ({ label: p.label, text: p.text })), query);
+    matches.forEach(m => {
+      const page = st.pdfPages[m.block];
+      m.spanEls = page.spans.filter(s => s.start < m.end && s.end > m.start).map(s => s.el);
+      m.spanEls.forEach(el => { el.classList.add('pdf-hit'); st.highlightedSpans.push(el); });
+      m.pageEl = page.el;
+    });
+    return matches;
+  }
+  function sendHtmlSearch() {
+    if (st.htmlFrame && st.htmlFrame.contentWindow)
+      st.htmlFrame.contentWindow.postMessage(
+        { type: 'crm-doc-search', query: st.query, active: Math.max(0, st.active) }, '*');
+  }
+  function run() {
+    st.query = input.value;
+    if (st.mode === 'loading' || st.mode === 'unavailable') { updateCount(); return; }
+    if (st.mode === 'dom') st.matches = highlightDom(st.query);
+    else if (st.mode === 'pdf') st.matches = highlightPdf(st.query);
+    else if (st.mode === 'html')
+      st.matches = searchBlocks([{ label: '', text: st.htmlText }], st.query);
+    st.active = st.matches.length ? 0 : -1;
+    if (st.mode === 'html') sendHtmlSearch();
+    updateCount(); renderResults();
+    if (st.active >= 0) gotoMatch(0);
+  }
+  function gotoMatch(i, scroll = true) {
+    if (!st.matches.length) return;
+    st.active = ((i % st.matches.length) + st.matches.length) % st.matches.length;
+    const m = st.matches[st.active];
+    if (st.mode === 'dom') {
+      body.querySelectorAll('mark.doc-hit.active').forEach(x => x.classList.remove('active'));
+      if (m.el) {
+        m.el.classList.add('active');
+        if (scroll) m.el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'smooth' });
+      }
+    } else if (st.mode === 'pdf') {
+      st.highlightedSpans.forEach(s => s.classList.remove('pdf-hit-active'));
+      (m.spanEls || []).forEach(el => el.classList.add('pdf-hit-active'));
+      if (scroll) {
+        const target = (m.spanEls && m.spanEls[0]) || m.pageEl;
+        if (target) target.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      }
+    } else if (st.mode === 'html') sendHtmlSearch();
+    updateCount(); renderResults();
+  }
+  let timer = null;
+  input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(run, 180); });
+  input.addEventListener('keydown', e => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (input.value !== st.query) run();
+      else gotoMatch(st.active + (e.shiftKey ? -1 : 1));
+    } else if (e.key === 'Escape') {
+      e.stopPropagation();
+      if (input.value) { input.value = ''; run(); } else input.blur();
+    }
+  });
+  root.querySelector('#vs-next').onclick = () => gotoMatch(st.active + 1);
+  root.querySelector('#vs-prev').onclick = () => gotoMatch(st.active - 1);
+  root.querySelector('#vs-clear').onclick = () => { input.value = ''; run(); input.focus(); };
+  root.querySelector('#vs-list').onclick = () => { st.listOpen = !st.listOpen; renderResults(); };
+  const onKey = e => {
+    if (!root.isConnected) { document.removeEventListener('keydown', onKey); return; }
+    if ((e.ctrlKey || e.metaKey) && e.code === 'KeyF') {
+      e.preventDefault(); input.focus(); input.select();
+    }
+  };
+  document.addEventListener('keydown', onKey);
+  updateCount();
+  const ready = mode => {
+    st.mode = mode;
+    input.disabled = false;
+    if (input.value.trim().length >= 2) run(); else updateCount();
+  };
+  return {
+    setDom() { ready('dom'); },
+    setPdf(pages) {
+      st.pdfPages = pages;
+      const totalText = pages.reduce((a, p) => a + p.text.trim().length, 0);
+      ready('pdf');
+      if (totalText < 10) {
+        st.matches = []; st.active = -1; renderResults();
+        input.disabled = true;
+        setNote('В этом PDF нет текста для поиска (похоже на скан) — листайте страницы или скачайте оригинал.');
+        countEl.textContent = '';
+      }
+    },
+    setHtml(frame, text) {
+      st.htmlFrame = frame; st.htmlText = text;
+      frame.addEventListener('load', sendHtmlSearch);
+      ready('html');
+    },
+    unavailable(msg) {
+      st.mode = 'unavailable';
+      input.disabled = true;
+      countEl.textContent = '';
+      setNote(msg);
+    },
+    hide() { bar.remove(); resultsEl.remove(); noteEl.remove(); },
+  };
+}
+
+const PDFJS_VERSION = '3.11.174';
+async function renderPdfViewer(body, viewUrl, search) {
+  await loadScript(`https://cdnjs.cloudflare.com/ajax/libs/pdf.js/${PDFJS_VERSION}/pdf.min.js`);
+  if (!window.pdfjsLib) throw new Error('pdf.js не загрузился');
+  pdfjsLib.GlobalWorkerOptions.workerSrc =
+    `https://cdnjs.cloudflare.com/ajax/libs/pdf.js/${PDFJS_VERSION}/pdf.worker.min.js`;
+  const r = await fetch(viewUrl);
+  if (!r.ok) { const e = new Error('нет доступа'); e.access = true; throw e; }
+  const pdf = await pdfjsLib.getDocument({ data: await r.arrayBuffer() }).promise;
+  body.innerHTML = '<div class="pdf-pages"></div>';
+  const wrap = body.querySelector('.pdf-pages');
+  const targetWidth = Math.max(300, Math.min(920, (body.clientWidth || 860) - 28));
+  const pages = [];
+  const renderQueue = new IntersectionObserver(entries => {
+    entries.forEach(en => {
+      if (!en.isIntersecting) return;
+      renderQueue.unobserve(en.target);
+      const job = en.target._renderJob;
+      if (job) job();
+    });
+  }, { root: body, rootMargin: '700px' });
+  for (let num = 1; num <= pdf.numPages; num++) {
+    const page = await pdf.getPage(num);
+    const base = page.getViewport({ scale: 1 });
+    const scale = targetWidth / base.width;
+    const viewport = page.getViewport({ scale });
+    const pageEl = document.createElement('div');
+    pageEl.className = 'pdf-page';
+    pageEl.style.width = viewport.width + 'px';
+    pageEl.style.height = viewport.height + 'px';
+    pageEl.innerHTML = `<div class="pdf-page-num">Страница ${num} из ${pdf.numPages}</div>`;
+    const canvas = document.createElement('canvas');
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    canvas.width = Math.floor(viewport.width * dpr);
+    canvas.height = Math.floor(viewport.height * dpr);
+    canvas.style.width = viewport.width + 'px';
+    canvas.style.height = viewport.height + 'px';
+    pageEl.appendChild(canvas);
+    const textLayer = document.createElement('div');
+    textLayer.className = 'pdf-text-layer';
+    pageEl.appendChild(textLayer);
+    wrap.appendChild(pageEl);
+    const tc = await page.getTextContent();
+    const { text, ranges } = pdfItemsToText(tc.items);
+    const spans = ranges.map(range => {
+      const item = tc.items[range.itemIndex];
+      const span = document.createElement('span');
+      span.textContent = item.str;
+      const tx = pdfjsLib.Util.transform(viewport.transform, item.transform);
+      const fontHeight = Math.hypot(tx[2], tx[3]) || 10;
+      span.style.left = tx[4] + 'px';
+      span.style.top = (tx[5] - fontHeight) + 'px';
+      span.style.fontSize = fontHeight + 'px';
+      span.style.fontFamily = item.fontName || 'sans-serif';
+      textLayer.appendChild(span);
+      return { el: span, start: range.start, end: range.end, item };
+    });
+    spans.forEach(s => {
+      const w = s.el.offsetWidth, want = s.item.width * scale;
+      if (w > 0 && want > 0) s.el.style.transform = `scaleX(${want / w})`;
+    });
+    pageEl._renderJob = () => {
+      page.render({ canvasContext: canvas.getContext('2d'),
+        viewport, transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : null })
+        .promise.catch(() => {});
+    };
+    renderQueue.observe(pageEl);
+    pages.push({ label: `Стр. ${num}`, text, el: pageEl, spans });
+  }
+  search.setPdf(pages);
+}
+
+async function renderHtmlViewer(body, viewUrl, search) {
+  const r = await fetch(viewUrl);
+  if (!r.ok) throw new Error('нет доступа');
+  const html = await r.text();
+  const injected = `<script>(${kpSearchInjected.toString()})();<\/script>`;
+  let withSearch = /<\/body>/i.test(html)
+    ? html.replace(/<\/body>/i, injected + '</body>') : html + injected;
+  if (!/<base[\s>]/i.test(withSearch))
+    withSearch = withSearch.replace(/<head([^>]*)>/i,
+      `<head$1><base href="${location.origin}/">`);
+  body.innerHTML = '';
+  const frame = document.createElement('iframe');
+  frame.className = 'viewer-frame';
+  frame.setAttribute('sandbox', 'allow-scripts');
+  frame.title = 'Коммерческое предложение';
+  frame.srcdoc = withSearch;
+  body.appendChild(frame);
+  search.setHtml(frame, htmlToText(html));
+}
+
 function closeViewer() { const v = $('#viewer-root'); if (v) v.remove(); }
 async function openViewer(f) {
   closeViewer();
@@ -1098,20 +1490,38 @@ async function openViewer(f) {
         <a href="/api/files/${f.id}" download><button class="primary small">⬇ Скачать оригинал</button></a>
         <button class="small" id="viewer-close">Закрыть ✕</button>
       </div>
+      <div class="viewer-search" id="viewer-search">
+        <input id="vs-input" type="search" autocomplete="off"
+          placeholder="🔎 Найти в документе: например, аванс">
+        <span class="vs-count muted" id="vs-count"></span>
+        <button class="small" id="vs-prev" title="Предыдущее совпадение">↑</button>
+        <button class="small" id="vs-next" title="Следующее совпадение (Enter)">↓</button>
+        <button class="small" id="vs-list">Фрагменты ▾</button>
+        <button class="small" id="vs-clear" title="Очистить поиск">✕</button>
+      </div>
+      <div class="viewer-note" id="viewer-note" hidden></div>
+      <div class="viewer-results" id="viewer-results" hidden></div>
       <div class="viewer-body" id="viewer-body"><div class="muted" style="padding:18px">Открываю документ…</div></div>
     </div></div>`;
   document.body.appendChild(root);
   $('#viewer-close').onclick = closeViewer;
   root.querySelector('.viewer-back').onclick = e => { if (e.target.classList.contains('viewer-back')) closeViewer(); };
   const body = $('#viewer-body');
+  const search = initViewerSearch(root, body, ext);
   const viewUrl = `/api/files/${f.id}/view`;
   const fallback = msg => { body.innerHTML = `<div style="padding:22px;text-align:center">
     <p>${esc(msg)}</p><a href="/api/files/${f.id}" download><button class="primary">⬇ Скачать оригинал (${esc(ext.toUpperCase())})</button></a></div>`; };
   try {
     if (ext === 'pdf') {
-      body.innerHTML = `<iframe class="viewer-frame" src="${viewUrl}" title="${esc(f.filename)}"></iframe>`;
+      try {
+        await renderPdfViewer(body, viewUrl, search);
+      } catch (e) {
+        if (e.access) throw e;
+        body.innerHTML = `<iframe class="viewer-frame" src="${viewUrl}" title="${esc(f.filename)}"></iframe>`;
+        search.unavailable('Поиск по этому PDF недоступен (не загрузилась библиотека чтения PDF) — документ открыт обычным просмотром, для поиска скачайте оригинал.');
+      }
     } else if (ext === 'html') {
-      body.innerHTML = `<iframe class="viewer-frame" sandbox="allow-scripts" src="${viewUrl}" title="${esc(f.filename)}"></iframe>`;
+      await renderHtmlViewer(body, viewUrl, search);
     } else if (['jpg', 'jpeg', 'png'].includes(ext)) {
       body.innerHTML = `<div class="viewer-img-wrap"><img id="viewer-img" src="${viewUrl}" alt="${esc(f.filename)}"></div>`;
       let zoom = 1;
@@ -1124,10 +1534,12 @@ async function openViewer(f) {
       const r = await fetch(viewUrl);
       if (!r.ok) throw new Error('нет доступа');
       body.innerHTML = `<pre class="viewer-text">${esc(await r.text())}</pre>`;
+      search.setDom();
     } else if (ext === 'docx') {
       const r = await fetch(viewUrl);
       if (!r.ok) throw new Error('нет доступа');
       body.innerHTML = `<div class="viewer-doc">${await docxPreviewHtml(await r.arrayBuffer())}</div>`;
+      search.setDom();
     } else if (ext === 'xlsx' || ext === 'xls') {
       await loadScript('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js');
       const r = await fetch(viewUrl);
@@ -1137,10 +1549,12 @@ async function openViewer(f) {
         `<div class="viewer-sheet"><h4>${esc(name)}</h4><div class="viewer-sheet-scroll">${
           XLSX.utils.sheet_to_html(wb.Sheets[name]).replace(/<script[\s\S]*?<\/script>/gi, '')
             .replace(/\son\w+="[^"]*"/gi, '')}</div></div>`).join('');
+      search.setDom();
     } else {
       fallback(`Предпросмотр для .${ext} недоступен в CRM — скачайте оригинал, он откроется в своей программе.`);
     }
   } catch (e) {
+    search.hide();
     fallback('Не удалось показать документ внутри CRM (' + e.message + '). Скачайте оригинал.');
   }
 }
