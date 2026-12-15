@@ -70,6 +70,7 @@ function render() {
       <button class="primary" id="qa-deal">+ Объект</button>
       <button class="primary" id="qa-task">+ Задача</button>
       ${me.role === 'admin' ? '<button class="primary" id="qa-user">+ Пользователь</button>' : ''}
+      ${me.role === 'admin' ? '<a href="/api/backup" download style="flex:1;min-width:130px;text-decoration:none"><button class="primary" style="width:100%;height:100%">⬇ Резервная копия базы</button></a>' : ''}
     </div>
     <div class="stats">
       <div class="stat glass"><div class="v">${active.length}</div><div class="l">объектов в работе</div></div>
