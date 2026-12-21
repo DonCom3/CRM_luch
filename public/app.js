@@ -66,7 +66,8 @@ function animateNumbers(scope) {
   scope.querySelectorAll('[data-anim-key]').forEach(el => {
     const key = el.dataset.animKey;
     const val = Number(el.dataset.animNum) || 0;
-    const fmt = el.dataset.animFmt === 'money' ? money : n => String(Math.round(n));
+    const fmt = el.dataset.animFmt === 'money' ? money : el.dataset.animFmt === 'percent'
+      ? n => `${Math.round(n)}%` : n => String(Math.round(n));
     const prev = animPrevNums[key];
     animPrevNums[key] = val;
     if (prev === undefined || prev === val || animMode === 'off') { el.textContent = fmt(val); return; }
@@ -1497,8 +1498,8 @@ async function viewAnalytics() {
     <div class="j-kpis">
       ${[['active', active.length, '', 'объектов в работе'], ['funnel', funnelSum, 'money', 'сумма воронки'],
          ['debt', debtSum, 'money', 'долги по договорам'], ['receivable', receivable, 'money', 'к получению по договорам'],
-         ['stalled', stalled.length, '', 'зависших объектов'], ['conversion', conversion + '%', '', 'конверсия в сдачу МЧС'], ['tasks', tasksToday, '', 'задач на сегодня']]
-        .map(([k, v, fmt, l]) => `<div class="j-kpi glass"><div class="j-num j-kpi-v" data-anim-key="j-${k}" data-anim-num="${v}" ${fmt ? `data-anim-fmt="${fmt}"` : ''}>${fmt === 'money' ? money(v) : v}</div><div class="muted">${l}</div></div>`).join('')}
+         ['stalled', stalled.length, '', 'зависших объектов'], ['conversion', conversion, 'percent', 'конверсия в сдачу МЧС'], ['tasks', tasksToday, '', 'задач на сегодня']]
+        .map(([k, v, fmt, l]) => `<div class="j-kpi glass"><div class="j-num j-kpi-v" data-anim-key="j-${k}" data-anim-num="${v}" ${fmt ? `data-anim-fmt="${fmt}"` : ''}>${fmt === 'money' ? money(v) : fmt === 'percent' ? v + '%' : v}</div><div class="muted">${l}</div></div>`).join('')}
     </div>
     <div class="j-grid">
       <section class="j-panel glass j-ring-panel"><h2>Воронка</h2>
