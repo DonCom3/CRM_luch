@@ -185,6 +185,7 @@ ${tab === 'funnel' ? `<div class="stats">
     } finally {
       pushSyncedEndpoint = null; pushSyncedUser = null;
       stopChatPolling();
+      chatState = null;
       if (chatsTimer) { clearInterval(chatsTimer); chatsTimer = null; }
       if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null; }
       me = null; renderAuth();
