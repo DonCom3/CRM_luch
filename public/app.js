@@ -190,7 +190,9 @@ ${tab === 'funnel' ? `<div class="stats">
   if (banner) banner.onclick = () => { tab = 'analytics'; render(); };
   document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => {
     if (b.dataset.tab !== 'chats') { stopChatPolling(); if (chatsTimer) { clearInterval(chatsTimer); chatsTimer = null; } }
-    tab = b.dataset.tab; render();
+    tab = b.dataset.tab;
+    if (tab === 'supply') supplyDataCache = null;
+    render();
   });
   bindAnimSwitch();
   updateChatsBadge();
