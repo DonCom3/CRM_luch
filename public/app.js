@@ -684,8 +684,8 @@ async function dealCard(id) {
     <h3 class="sec">Прибыль объекта: план, прогноз и факт</h3>
     ${financials.ready ? '<div class="financial-summary">' +
       '<div>Договор: <b>' + money(financials.contract_amount) + '</b></div>' +
-      ('<div>Бюджет оборудования и материалов (ручная смета): ' + money(financials.budget_equipment) + '</div>' +
-        '<div>Текущая стоимость оборудования и материалов (снабжение): ' + money(financials.equipment) + '</div>' : '') +
+      '<div>Бюджет оборудования и материалов (ручная смета): ' + money(financials.budget_equipment) + '</div>' +
+      '<div>Текущая стоимость оборудования и материалов (снабжение): ' + money(financials.equipment) + '</div>' +
       '<div>Монтажные работы: ' + money(financials.installation) + '</div>' +
       '<div>Пусконаладочные работы: ' + money(financials.commissioning) + '</div>' +
       '<div>Согласованный кэш-аут: ' + money(financials.cash_out) + '</div>' +
@@ -736,7 +736,7 @@ async function dealCard(id) {
       ${can_manage_participants ? '<button class="primary" id="d-kp">Сделать КП из сметы</button>' : ''}
       <span class="muted">Загрузите расчёт Excel или Word — КП соберётся в согласованном дизайне и прикрепится к сделке, сумма обновится.</span></div>
 </section>
-    ${`<section data-pane="supply" ${dealTab === 'supply' ? '' : 'hidden'}><div id="supply-pane"><h3 class="sec">Снабжение</h3><div class="muted">Загружаю снабжение…</div></div></section>`}
+    <section data-pane="supply" ${dealTab === 'supply' ? '' : 'hidden'}><div id="supply-pane"><h3 class="sec">Снабжение</h3><div class="muted">Загружаю снабжение…</div></div></section>
     <section data-pane="docs" ${dealTab === 'docs' ? '' : 'hidden'}>    <h3 class="sec">Документы по стадиям</h3>
     <div class="muted">КП на стадии расчёта, договор на согласовании, счёт на аванс, КС-2/КС-3 и исполнительная при сдаче — каждый файл к своей стадии. До 10 МБ: PDF, Word, Excel, фото, ZIP, DWG.</div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0">
