@@ -25,6 +25,8 @@ jobs:
           node-version: 24
       - name: Install dependencies
         run: npm install --no-audit --no-fund
+      - name: Check JavaScript syntax
+        run: node --check server.js && node --check public/app.js
       - name: Build production Docker image
         run: docker build --pull -t crm-luch:ci .
       - name: Run regression suite
