@@ -165,6 +165,7 @@ for (const col of ['contract_date','contract_end_date','to_done_month'])
     db.exec(`ALTER TABLE deals ADD COLUMN ${col} TEXT DEFAULT ''`);
 
 const STAGES = ['new','survey','proposal','contract','work','done','refusal'];
+const OBJECT_STAGES = ['contract','work','done','refusal'];
 const STAGE_LABELS = { new:'Новая заявка', survey:'Обследование', proposal:'КП и смета',
   contract:'Договор', work:'Работы', done:'Сдан в МЧС', refusal:'Отказ' };
 const SALES_STAGES = ['first_contact','contacted','needs','meeting','proposal','negotiation','won','lost'];
@@ -715,7 +716,7 @@ function state(user) {
     users: db.prepare('SELECT login, role FROM users WHERE disabled=0 ORDER BY id').all(),
     ...(user.role === 'admin' ? { presence: presenceList() } : {}),
     supply_signals: supplySignals(user).signals,
-    meta: { stages: STAGES, sales_stages: SALES_STAGES, services: SERVICES, sources: SOURCES, docs: DOCS },
+    meta: { stages: STAGES, object_stages: OBJECT_STAGES, sales_stages: SALES_STAGES, services: SERVICES, sources: SOURCES, docs: DOCS },
   };
 }
 const str = (v, max=500) => typeof v === 'string' ? v.trim().slice(0,max) : '';
@@ -1017,6 +1018,8 @@ async function api(req, res, url) {
     if (user.role !== 'admin' && lead.created_by !== user.login) return send(res,403,{ error:'Нет доступа к этой продаже' });
     if (lead.converted_deal_id) return send(res,409,{ error:'Продажа уже передана в объекты',deal_id:lead.converted_deal_id });
     if (lead.stage === 'lost') return send(res,409,{ error:'Отказанную продажу нельзя передать в объекты' });
+    if (lead.stage !== 'negotiation')
+      return send(res,409,{ error:'Передача в объекты доступна после подписания договора на этапе «Переговоры»' });
     const b = await readBody(req);
     const contractAmount = num(b.contract_amount === undefined ? lead.estimated_amount : b.contract_amount);
     if (!(contractAmount > 0)) return send(res,400,{ error:'Укажите сумму подписанного договора' });
