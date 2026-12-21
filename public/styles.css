@@ -871,6 +871,28 @@ input[type="file"]::file-selector-button:hover{border-color:var(--accent);color:
   .chats-dialog .chats-dialog-title .muted{max-width:46vw}
   .chat-input{gap:6px;padding:8px}
   .chat-input textarea{min-width:0;font-size:16px}
+
+
+  /* Analytics: keep every panel and metric inside the mobile viewport. */
+  #view .jarvis{min-width:0;width:100%;max-width:100%}
+  #view .j-head{min-width:0;max-width:100%;align-items:flex-start}
+  #view .j-period{max-width:100%;gap:4px}
+  #view .j-period button{flex:1 1 auto;min-width:0;padding:7px 8px;font-size:12px}
+  #view .j-kpis{grid-template-columns:repeat(2,minmax(0,1fr));min-width:0}
+  #view .j-kpi{min-width:0;overflow-wrap:anywhere;padding:12px 10px}
+  #view .j-kpi-v{font-size:clamp(16px,4.5vw,21px);overflow-wrap:anywhere}
+  #view .j-grid{grid-template-columns:minmax(0,1fr);min-width:0;width:100%}
+  #view .j-panel{min-width:0;max-width:100%;overflow:hidden;padding:13px 12px}
+  #view .j-bar-row{min-width:0;flex-wrap:wrap;gap:5px 8px}
+  #view .j-bar-label{flex:1 1 100%;min-width:0}
+  #view .j-bar{flex:1 1 100%;min-width:0}
+  #view .j-bar-val{flex:1 1 100%;min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+  #view .j-panel .row{min-width:0;flex-wrap:wrap;gap:6px}
+  #view .j-panel .row>*{min-width:0;overflow-wrap:anywhere}
+  #view .j-chart{min-width:0;gap:4px}
+  #view .j-col{min-width:0}
+  #view .j-col-bars{min-width:0;gap:2px}
+  #view .j-col-bars i{width:clamp(7px,2.4vw,16px)}
 }
 @media(prefers-reduced-motion:reduce){
   *,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;transition-duration:.01ms!important}
