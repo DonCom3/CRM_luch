@@ -63,7 +63,8 @@ function assert(cond, msg) { if (!cond) throw new Error('FAIL: ' + msg); console
     assert(backup.status === 200 && backup.headers.get('content-type') === 'application/octet-stream'
       && (backup.headers.get('cache-control') || '').includes('no-store')
       && backup.headers.get('x-content-type-options') === 'nosniff'
-      && backupBytes.subarray(0, 16).toString() === 'SQLite format 3\0' && backupBytes.length > 1000,
+      && backupBytes.subarray(0, 16).toString() === 'SQLite format 3\0' && backupBytes.length > 1000
+      && !fs.existsSync(path.join(tmp, 'backup-download.db')),
       'администратор скачивает полноценную резервную копию SQLite');
     r = await req('/api/me', { method: 'PUT', body: {
       full_name: 'Иван Ответственный', phone: '+7 (495) 123-45-67', email: 'manager@luchsg.ru' } });
