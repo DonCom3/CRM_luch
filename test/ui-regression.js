@@ -91,6 +91,10 @@ const objectEnd = app.indexOf('let modalCloseTimer', objectStart);
 const objectView = app.slice(objectStart, objectEnd);
 assert.doesNotMatch(objectView, /data-stage-quick|data-drop-stage|draggable=/,
   'в объектной воронке нет двух параллельных способов менять стадию');
+assert.doesNotMatch(server, /isInstallationService/,
+  'разделение воронок не меняет доступность снабжения для существующих услуг');
+assert.doesNotMatch(app, /isInstallationService/,
+  'интерфейс снабжения не ограничивается типом услуги в рамках этого изменения');
 assert.doesNotMatch(app, /id="d-service"|data-c-service|data-c-edit=|data-c-del=|id="new-deal"/,
   'удалены дублирующие быстрые кнопки изменения услуги, клиента и создания объекта');
 assert.match(app, /id="lead-event-add"/, 'в истории продажи можно фиксировать звонки, встречи и комментарии');
