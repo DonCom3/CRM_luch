@@ -1335,3 +1335,14 @@ html[data-anim="off"] *,html[data-anim="off"] *:before,html[data-anim="off"] *:a
   .section-intro{flex-direction:column}
   .section-intro>button{width:100%}
 }
+
+header.top .user-chip{font:inherit;text-align:left}
+.lead-activity-form{display:flex;align-items:center;gap:8px;margin:8px 0}
+.lead-activity-form select{flex:0 0 145px;width:145px}
+.lead-activity-form input{flex:1;min-width:120px}
+@media(max-width:560px){
+  .lead-activity-form{display:grid;grid-template-columns:minmax(0,1fr) auto}
+  .lead-activity-form select{grid-column:1/-1;width:100%}
+  .lead-activity-form input{width:100%;min-width:0}
+  .lead-activity-form button{white-space:nowrap}
+}
