@@ -334,7 +334,7 @@ function canAccessDeal(user, deal) {
 }
 /* Сигналы внимания — персональные: только владелец объекта; admin видит все. */
 function canSeeAttentionDeal(user, deal) {
-  return user.role === 'admin' || deal.created_by === user.login;
+  return canAccessDeal(user, deal); // владелец или менеджер, добавленный участником; admin — все
 }
 function canManageParticipants(user, deal) {
   return user.role === 'admin' || deal.created_by === user.login;
