@@ -341,9 +341,12 @@ function supplySignals(user) {
   const signals = [];
   let spent = 0, savings = 0;
   const byStatus = {};
+  const byDeal = new Map(deals.map(d => [d.id, { deal_id: d.id, spent: 0, savings: 0, by_status: {} }]));
   for (const r of db.prepare(`SELECT * FROM supply_requests WHERE deleted_at IS NULL ORDER BY updated_at DESC`).all()) {
     const deal = byId.get(r.deal_id); if (!deal) continue;
     byStatus[r.status] = (byStatus[r.status] || 0) + 1;
+    const dealStats = byDeal.get(deal.id);
+    dealStats.by_status[r.status] = (dealStats.by_status[r.status] || 0) + 1;
     if (r.status === 'pending') signals.push({ tone:'gold', kind:'supply_pending', deal_id: deal.id,
       text:`Заявка на материалы №${r.id} ждёт согласования: «${deal.title}»` });
     if (r.status === 'invoice_pending') signals.push({ tone:'gold', kind:'supply_invoice', deal_id: deal.id,
@@ -356,9 +359,15 @@ function supplySignals(user) {
       const offer = db.prepare('SELECT * FROM supply_offers WHERE id=? AND deleted_at IS NULL').get(r.selected_offer_id);
       if (offer) {
         const goods = db.prepare('SELECT COALESCE(SUM(qty*price),0) AS s FROM supply_offer_items WHERE offer_id=?').get(offer.id).s;
-        spent += goods + (offer.delivery_cost || 0);
+        const actualCost = goods + (offer.delivery_cost || 0);
+        spent += actualCost;
+        dealStats.spent += actualCost;
         const limit = db.prepare('SELECT COALESCE(SUM(qty*limit_price),0) AS s FROM supply_request_items WHERE request_id=?').get(r.id).s;
-        if (limit > 0) savings += limit - goods;
+        if (limit > 0) {
+          const saved = limit - goods;
+          savings += saved;
+          dealStats.savings += saved;
+        }
       }
     }
   }
@@ -374,7 +383,7 @@ function supplySignals(user) {
     if (dealSpent > budget) signals.push({ tone:'red', kind:'supply_overrun', deal_id: deal.id,
       text:`Перерасход бюджета снабжения на ${Math.round(dealSpent-budget).toLocaleString('ru-RU')} ₽: «${deal.title}»` });
   }
-  return { signals, spent, savings, by_status: byStatus };
+  return { signals, spent, savings, by_status: byStatus, by_deal: [...byDeal.values()] };
 }
 function canManageClient(user, client) {
   if (user.role === 'admin' || client.created_by === user.login) return true;
