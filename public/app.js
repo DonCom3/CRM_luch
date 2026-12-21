@@ -582,7 +582,7 @@ async function dealCard(id) {
       .map(([k,l]) => `<button data-dealtab="${k}" class="${dealTab===k?'active':''}">${l}</button>`).join('')}</div>
     <div class="deal-layout" data-active="${dealTab}">
     <div class="deal-left">
-    <section data-pane="object"><h2>${esc(d.title)} ${d.stalled ? '<span class="badge red">завис</span>' : ''}</h2>
+    <section data-pane="object" ${dealTab === 'object' ? '' : 'hidden'}><h2>${esc(d.title)} ${d.stalled ? '<span class="badge red">завис</span>' : ''}</h2>
     <div class="muted">${esc(clientName(d.client_id))} · ${STAGE_LABELS[d.stage]} · источник: ${esc(d.source || '—')}</div>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px">
       <span class="muted">Услуга:</span>
@@ -619,8 +619,8 @@ async function dealCard(id) {
       ${can_manage_participants ? '<button class="primary" id="d-kp">Сделать КП из сметы</button>' : ''}
       <span class="muted">Загрузите расчёт Excel или Word — КП соберётся в согласованном дизайне и прикрепится к сделке, сумма обновится.</span></div>
 </section>
-    <section data-pane="supply"><div id="supply-pane"><h3 class="sec">Снабжение</h3><div class="muted">Загружаю снабжение…</div></div></section>
-    <section data-pane="docs">    <h3 class="sec">Документы по стадиям</h3>
+    <section data-pane="supply" ${dealTab === 'supply' ? '' : 'hidden'}><div id="supply-pane"><h3 class="sec">Снабжение</h3><div class="muted">Загружаю снабжение…</div></div></section>
+    <section data-pane="docs" ${dealTab === 'docs' ? '' : 'hidden'}>    <h3 class="sec">Документы по стадиям</h3>
     <div class="muted">КП на стадии расчёта, договор на согласовании, счёт на аванс, КС-2/КС-3 и исполнительная при сдаче — каждый файл к своей стадии. До 10 МБ: PDF, Word, Excel, фото, ZIP, DWG.</div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0">
       <select id="file-stage" style="width:auto">${S.meta.stages.map(s =>
@@ -639,7 +639,7 @@ async function dealCard(id) {
     <h3 class="sec">Чек-лист документов</h3>
     ${S.meta.docs.map(k => `<label class="doc"><input type="checkbox" data-doc="${k}" ${d.docs[k]?'checked':''}> ${DOC_LABELS[k]}</label>`).join('')}
 </section>
-    <section data-pane="object">    <h3 class="sec">История</h3>
+    <section data-pane="object" ${dealTab === 'object' ? '' : 'hidden'}>    <h3 class="sec">История</h3>
     <div style="display:flex;gap:8px;flex-wrap:wrap">
       <select id="ev-kind" style="width:auto">${Object.entries(KIND_LABELS).map(([v,l]) => `<option value="${v}">${l}</option>`).join('')}</select>
       <input id="ev-text" placeholder="Что произошло…" style="flex:1;min-width:180px">
@@ -653,7 +653,7 @@ async function dealCard(id) {
       ${can_manage_participants && nextSvc ? `<button class="primary" id="d-next">Предложить ${nextSvc[1]} → новая сделка</button>` : ''}
       </div></section>
     </div>
-    <aside class="deal-chat" data-pane="chat">
+    <aside class="deal-chat" data-pane="chat" ${dealTab === 'chat' ? '' : 'hidden'}>
       <div class="chat-head">
         <div class="chats-dialog-title"><b>Чат объекта</b>
           <div class="muted">${esc(d.title)}</div></div>
@@ -675,10 +675,14 @@ async function dealCard(id) {
     </aside>
     </div>`, 'deal-modal');
   $('#d-close').onclick = closeModal;
-  document.querySelectorAll('[data-dealtab]').forEach(b => b.onclick = () => {
+  const dealLayout = $('.deal-layout');
+  dealLayout?.querySelectorAll('[data-dealtab]').forEach(b => b.onclick = () => {
     dealTab = b.dataset.dealtab;
-    document.querySelectorAll('[data-dealtab]').forEach(x => x.classList.toggle('active', x === b));
-    const layout = $('.deal-layout'); if (layout) layout.dataset.active = dealTab;
+    dealLayout.querySelectorAll('[data-dealtab]').forEach(x => x.classList.toggle('active', x === b));
+    dealLayout.dataset.active = dealTab;
+    dealLayout.querySelectorAll('[data-pane]').forEach(pane => {
+      pane.hidden = pane.dataset.pane !== dealTab;
+    });
     if (dealTab === 'chat') scrollChatBottom();
   });
   document.querySelectorAll('[data-file-view]').forEach(el => el.onclick = e => {
