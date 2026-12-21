@@ -61,6 +61,13 @@ function assert(cond, msg) { if (!cond) throw new Error('FAIL: ' + msg); console
       next_step: 'Позвонить', next_step_date: '2999-01-01', stage: 'work', contract_amount: 150000, paid: 50000,
       contract_date: '2020-01-01', contract_end_date: '2020-02-01' } });
     assert(r.status === 201, 'объект создан'); const dealId = r.data.id;
+    r = await req('/api/clients', { method: 'POST', body: { name: 'Клиент участник теста', phone: '+70000000000' } });
+    assert(r.status === 201, 'создан клиент для теста участника'); const collabClientId = r.data.id;
+    r = await req('/api/deals', { method: 'POST', body: { title: 'Сделка с участником',
+      client_id: collabClientId, service: 'Монтаж', amount: 50000, stage: 'work' } });
+    assert(r.status === 201, 'создана сделка для проверки прав участника'); const collabDealId = r.data.id;
+    r = await req(`/api/deals/${collabDealId}/participants`, { method: 'POST', body: { login: 'Vilkov123' } });
+    assert(r.status === 200, 'менеджер добавлен участником сделки');
     r = await req('/api/deals', { method: 'POST', body: { title: 'Автосумма договора',
       service: 'Монтаж', amount: 30000, stage: 'proposal' } });
     assert(r.status === 201, 'сделка для проверки автосуммы создана'); const autoContractId = r.data.id;
@@ -154,6 +161,16 @@ function assert(cond, msg) { if (!cond) throw new Error('FAIL: ' + msg); console
     assert(r.status === 403, 'manager не изменяет чужую задачу');
     r = await req('/api/tasks/' + guardTaskId, { method: 'DELETE' });
     assert(r.status === 403, 'manager не удаляет чужую задачу');
+    r = await req('/api/deals/' + collabDealId);
+    assert(r.status === 200, 'участник может читать карточку сделки');
+    r = await req(`/api/deals/${collabDealId}/supply`);
+    assert(r.status === 200 && r.data.can_edit_budget === false,
+      'участник видит снабжение, но получает can_edit_budget=false');
+    r = await req(`/api/deals/${collabDealId}/supply/budget`, { method: 'PUT', body: { budget_amount: 500000 } });
+    assert(r.status === 403, 'участник не меняет бюджет чужой сделки');
+    r = await req(`/api/deals/${collabDealId}/supply/budget-items`, { method: 'POST', body: {
+      items: [{ name: 'запрещённая позиция', qty: 1, unit: 'шт', limit_price: 1 }] } });
+    assert(r.status === 403, 'участник не редактирует смету чужой сделки');
     r = await req('/api/deals/' + dealId);
     assert(r.status === 403, 'manager не читает карточку чужой сделки');
     r = await req('/api/deals/' + dealId, { method: 'PUT', body: { title: 'Несанкционированное изменение' } });
