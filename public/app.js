@@ -2,7 +2,7 @@
 const CSP_NONCE = document.querySelector('meta[name="csp-nonce"]')?.content || '';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const money = n => (Number(n)||0).toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' }) + ' ₽';
+const money = n => (Number(n)||0).toLocaleString('ru-RU') + ' ₽';
 /* Даты интерфейса и графиков привязаны к календарю Москвы, а не к UTC устройства. */
 const localDateKey = (date = new Date()) => {
   const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Moscow',
