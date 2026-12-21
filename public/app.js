@@ -1265,12 +1265,13 @@ function clientCard(c) {
       ${d.unread ? `<span class="badge red">${d.unread} непрочит.</span>` : ''}
     </div>`).join('') || '<div class="muted">Объектов пока нет</div>'}</div>
     <div style="display:flex;gap:10px;margin-top:14px;flex-wrap:wrap">
-      <button class="primary" id="cc-add-service">+ Услуга клиенту</button>
-      <button id="cc-edit">Изменить клиента</button>
+      ${canManageClientUI(c) ? '<button class="primary" id="cc-add-service">+ Услуга клиенту</button><button id="cc-edit">Изменить клиента</button>' : ''}
       <button id="cc-close">Закрыть</button></div>`);
   $('#cc-close').onclick = closeModal;
-  $('#cc-edit').onclick = () => clientForm(c);
-  $('#cc-add-service').onclick = () => dealForm({ client_id: c.id });
+  if (canManageClientUI(c)) {
+    $('#cc-edit').onclick = () => clientForm(c);
+    $('#cc-add-service').onclick = () => dealForm({ client_id: c.id });
+  }
   document.querySelectorAll('[data-client-deal]').forEach(el => el.onclick = () =>
     dealCard(Number(el.dataset.clientDeal)));
 }
