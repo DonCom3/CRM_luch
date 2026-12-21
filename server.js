@@ -365,15 +365,25 @@ function supplySignals(user) {
   }
   return { signals, spent, savings, by_status: byStatus };
 }
+function canManageClient(user, client) {
+  if (user.role === 'admin' || client.created_by === user.login) return true;
+  return db.prepare('SELECT * FROM deals WHERE client_id=? AND deleted_at IS NULL').all(client.id)
+    .some(d => canManageParticipants(user, d));
+}
 function state(user) {
+  const allDeals = db.prepare('SELECT * FROM deals WHERE deleted_at IS NULL ORDER BY updated_at DESC').all();
+  const deals = user.role === 'admin' ? allDeals : allDeals.filter(d => canAccessDeal(user, d));
+  const visibleDealIds = new Set(deals.map(d => d.id));
+  const clients = db.prepare('SELECT * FROM clients WHERE deleted_at IS NULL ORDER BY name').all()
+    .filter(c => user.role === 'admin' || c.created_by === user.login || deals.some(d => d.client_id === c.id));
+  const tasks = db.prepare('SELECT * FROM tasks WHERE deleted_at IS NULL ORDER BY done, due_date').all()
+    .filter(t => user.role === 'admin' || t.created_by === user.login || (t.deal_id && visibleDealIds.has(t.deal_id)));
+  const files = db.prepare('SELECT id,deal_id,stage,filename,mime,size,uploaded_by,created_at FROM deal_files WHERE deleted_at IS NULL ORDER BY created_at').all()
+    .filter(f => visibleDealIds.has(f.deal_id));
   return {
-    clients: db.prepare('SELECT * FROM clients WHERE deleted_at IS NULL ORDER BY name').all(),
-    deals: db.prepare('SELECT * FROM deals WHERE deleted_at IS NULL ORDER BY updated_at DESC').all()
-      .map(d => ({ ...dealRow(d), participants: participantsOf(d.id).map(x => x.login),
-        unread: canAccessDeal(user, d) ? unreadFor(user, d.id) : 0,
-        can_chat: canAccessDeal(user, d) })),
-    tasks: db.prepare('SELECT * FROM tasks WHERE deleted_at IS NULL ORDER BY done, due_date').all(),
-    files: db.prepare('SELECT id,deal_id,stage,filename,mime,size,uploaded_by,created_at FROM deal_files WHERE deleted_at IS NULL ORDER BY created_at').all(),
+    clients, deals: deals.map(d => ({ ...dealRow(d), participants: participantsOf(d.id).map(x => x.login),
+      unread: unreadFor(user, d.id), can_chat: true })),
+    tasks, files,
     users: db.prepare('SELECT login, role FROM users WHERE disabled=0 ORDER BY id').all(),
     ...(user.role === 'admin' ? { presence: presenceList() } : {}),
     supply_signals: supplySignals(user).signals,
@@ -569,6 +579,8 @@ async function api(req, res, url) {
     const id = Number(m[1]);
     const cur = db.prepare('SELECT * FROM clients WHERE id=? AND deleted_at IS NULL').get(id);
     if (!cur) return send(res, 404, { error: 'Клиент не найден' });
+    if (!canManageClient(user, cur))
+      return send(res, 403, { error: 'Клиента может изменять администратор, создатель или владелец связанной сделки' });
     if (method === 'DELETE') {
       db.prepare('UPDATE clients SET deleted_at=?, updated_by=? WHERE id=?').run(now(), user.login, id);
       audit(user.login, 'delete', 'client', id, `Удалён клиент «${cur.name}» (мягкое удаление)`);
@@ -609,6 +621,8 @@ async function api(req, res, url) {
   if (m && method === 'GET') {
     const d = db.prepare('SELECT * FROM deals WHERE id=? AND deleted_at IS NULL').get(Number(m[1]));
     if (!d) return send(res, 404, { error: 'Объект не найден' });
+    if (!canAccessDeal(user, d))
+      return send(res, 403, { error: 'Нет доступа к этой сделке. Попросите подключить вас к объекту.' });
     const events = db.prepare('SELECT * FROM deal_events WHERE deal_id=? AND deleted_at IS NULL ORDER BY created_at DESC').all(d.id);
     return send(res, 200, { deal: dealRow(d), events, participants: participantsOf(d.id),
       can_chat: canAccessDeal(user, d), can_manage_participants: canManageParticipants(user, d) });
@@ -617,6 +631,8 @@ async function api(req, res, url) {
     const id = Number(m[1]);
     const cur = db.prepare('SELECT * FROM deals WHERE id=? AND deleted_at IS NULL').get(id);
     if (!cur) return send(res, 404, { error: 'Объект не найден' });
+    if (!canManageParticipants(user, cur))
+      return send(res, 403, { error: 'Сделку может изменять только администратор или её создатель' });
     if (method === 'DELETE') {
       db.prepare('UPDATE deals SET deleted_at=?, updated_by=? WHERE id=?').run(now(), user.login, id);
       audit(user.login, 'delete', 'deal', id, `Удалён объект «${cur.title}» (мягкое удаление)`);
@@ -699,6 +715,8 @@ async function api(req, res, url) {
     const id = Number(m[1]);
     const deal = db.prepare('SELECT * FROM deals WHERE id=? AND deleted_at IS NULL').get(id);
     if (!deal) return send(res, 404, { error: 'Объект не найден' });
+    if (!canAccessDeal(user, deal))
+      return send(res, 403, { error: 'Нет доступа к документам этой сделки' });
     const b = await readBody(req, 16e6);
     const stage = STAGES.includes(b.stage) ? b.stage : deal.stage;
     const filename = str(b.filename, 200).replace(/[\\/]/g, '_');
@@ -731,8 +749,8 @@ async function api(req, res, url) {
     res.writeHead(200, { 'Content-Type': (inline && viewMime) || f.mime || 'application/octet-stream',
       'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(f.filename)}`,
       'X-Content-Type-Options': 'nosniff',
-      /* HTML-КП в iframe просмотрщика: скриптам внутри не даём доступ к CRM */
-      ...(inline && ext === 'html' ? { 'Content-Security-Policy': "sandbox allow-scripts" } : {}) });
+      /* Загруженный HTML всегда изолирован: никаких скриптов и доступа к origin CRM. */
+      ...(inline && ext === 'html' ? { 'Content-Security-Policy': "sandbox; default-src 'none'; img-src data: blob: https:; style-src 'unsafe-inline'; font-src data: https:; media-src data: https:" } : {}) });
     return res.end(f.data);
   }
   m = p.match(/^\/api\/files\/(\d+)$/);
@@ -740,8 +758,8 @@ async function api(req, res, url) {
     const f = db.prepare('SELECT * FROM deal_files WHERE id=? AND deleted_at IS NULL').get(Number(m[1]));
     if (!f) return send(res, 404, { error: 'Файл не найден' });
     const deal = db.prepare('SELECT * FROM deals WHERE id=?').get(f.deal_id);
-    if (!deal || !canAccessDeal(user, deal))
-      return send(res, 403, { error: 'Нет доступа к документам этой сделки' });
+    if (!deal || !canManageParticipants(user, deal))
+      return send(res, 403, { error: 'Удалять документы может только администратор или создатель сделки' });
     db.prepare('UPDATE deal_files SET deleted_at=? WHERE id=?').run(now(), f.id);
     audit(user.login, 'delete', 'deal_file', f.id, `Удалён документ «${f.filename}»`);
     return send(res, 200, { ok: true });
@@ -754,6 +772,8 @@ async function api(req, res, url) {
     const id = Number(m[1]);
     const deal = db.prepare('SELECT * FROM deals WHERE id=? AND deleted_at IS NULL').get(id);
     if (!deal) return send(res, 404, { error: 'Объект не найден' });
+    if (!canManageParticipants(user, deal))
+      return send(res, 403, { error: 'Формировать и прикреплять КП может администратор или создатель сделки' });
     const b = await readBody(req, 16e6);
     const filename = str(b.filename, 200).replace(/[\\/]/g, '_');
     if (!filename.toLowerCase().endsWith('.html') || !b.data_base64)
@@ -1486,6 +1506,10 @@ const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://localhost');
     if (url.pathname.startsWith('/api/')) return await api(req, res, url);
+    if (url.pathname === '/kp-generator.html' && !sessionUser(req)) {
+      res.writeHead(302, { Location: '/', 'Cache-Control': 'no-store', 'X-Frame-Options': 'DENY' });
+      return res.end();
+    }
     if (['/icon.png','/apple-touch-icon.png','/favicon.png','/favicon.ico'].includes(url.pathname)) {
       res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=86400' });
       return res.end(Buffer.from(ICON_PNG_B64, 'base64'));
@@ -1500,8 +1524,16 @@ const server = http.createServer(async (req, res) => {
     const full = path.normalize(path.join(PUBLIC_DIR, file));
     if (!full.startsWith(PUBLIC_DIR) || !fs.existsSync(full) || fs.statSync(full).isDirectory())
       return send(res, 404, 'Не найдено', 'text/plain; charset=utf-8');
-    res.writeHead(200, { 'Content-Type': MIME[path.extname(full)] || 'application/octet-stream',
-      'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-cache' });
+    const ext = path.extname(full).toLowerCase();
+    const isKp = url.pathname === '/kp-generator.html';
+    const headers = { 'Content-Type': MIME[ext] || 'application/octet-stream',
+      'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY',
+      'Referrer-Policy': 'same-origin', 'Cache-Control': 'no-cache' };
+    if (ext === '.html') headers['Content-Security-Policy'] = isKp
+      ? "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline' https://cdn.sheetjs.com; connect-src 'self'; font-src 'self' data: https:"
+      : "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' https://cdnjs.cloudflare.com https://cdn.sheetjs.com; connect-src 'self'; font-src 'self' data:; frame-src 'self' blob:";
+    if (COOKIE_SECURE) headers['Strict-Transport-Security'] = 'max-age=31536000; includeSubDomains';
+    res.writeHead(200, headers);
     fs.createReadStream(full).pipe(res);
   } catch (e) {
     console.error(e);
