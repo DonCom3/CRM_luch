@@ -150,7 +150,7 @@ console.log('FINANCE REGRESSION TEST PASSED');
 
 assert.match(server, /CREATE TABLE IF NOT EXISTS deal_profit_snapshots/);
 assert.match(server, /payment_status='paid'/);
-assert.match(server, /status IN \('paid','delivery','received'\)/);
+assert.match(server, /r\.status='paid' OR \(r\.status IN \('delivery','received'\) AND r\.paid_at IS NOT NULL\)/);
 assert.match(server, /if \(cur\.stage !== 'done' && d\.stage === 'done'\)[\s\S]{0,300}Нельзя закрыть объект/);
 assert.match(server, /function createActualProfitSnapshot/);
 assert.match(server, /deal_profit_snapshot_history/);
