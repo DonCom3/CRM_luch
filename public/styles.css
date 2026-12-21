@@ -699,7 +699,6 @@ header.top{
 header.top>*{min-width:0}
 header.top .logo-box{flex:0 0 auto}
 header.top .logo-box img{display:block}
-header.top>div:nth-child(2){min-width:0}
 header.top h1{overflow-wrap:anywhere}
 header.top .user-chip{max-width:100%;overflow:hidden;text-overflow:ellipsis}
 #view{min-width:0;width:100%;max-width:100%;overflow-x:clip}
