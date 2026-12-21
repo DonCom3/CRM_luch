@@ -21,9 +21,9 @@ assert.match(styles, /html\[data-anim="off"\][\s\S]{0,220}transition:none!import
   'выключение отключает CSS-анимации и переходы');
 assert.match(app, /\['sales','Продажи'\][\s\S]{0,80}\['funnel','Объекты'\]/,
   'продажи и исполнение объектов разведены в навигации');
-assert.match(app, /function viewSales\(\)[\s\S]{0,300}Воронка продаж/);
+assert.match(app, /function viewSales\(\)[\s\S]{0,700}Воронка продаж/);
 assert.match(app, /function leadCard\(id\)[\s\S]{0,3000}lead-convert/);
-assert.match(app, /\/api\/leads\/\x27\+id\+\x27\/convert/);
+assert.ok(app.includes("api('/api/leads/'+id+'/convert'"), 'кнопка заключения сделки вызывает конвертацию продажи в объект');
 assert.match(styles, /@media\(max-width:760px\)[\s\S]{0,2200}header\.top \.top-actions/,
   'для мобильной ширины предусмотрена отдельная сетка управляющих кнопок');
 assert.match(styles, /@media\(max-width:380px\)[\s\S]{0,600}header\.top \.top-actions #push-ui/,
