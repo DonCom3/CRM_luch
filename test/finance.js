@@ -112,7 +112,7 @@ const planVsForecast = calc({
   contractAmount: 1150000, contractDate: '2026-12-01', stage: 'work',
   budgetCost: 811971.83, supplyCost: 620000, costItems: []
 });
-assert.equal(planVsForecast.planned_profit, 338028.17,
+assert.ok(Math.abs(planVsForecast.planned_profit - 338028.17) < 1e-7,
   'плановая прибыль рассчитывается от ручного бюджета объекта');
 assert.equal(planVsForecast.forecast_profit, 530000,
   'прогнозная прибыль рассчитывается от текущей стоимости снабжения');
