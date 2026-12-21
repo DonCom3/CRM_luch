@@ -610,13 +610,7 @@ async function dealCard(id) {
     <div class="deal-left">
     <section data-pane="object" ${dealTab === 'object' ? '' : 'hidden'}><h2>${esc(d.title)} ${d.stalled ? '<span class="badge red">завис</span>' : ''}</h2>
     <div class="muted">${esc(clientName(d.client_id))} · ${STAGE_LABELS[d.stage]} · источник: ${esc(d.source || '—')}</div>
-    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px">
-      <span class="muted">Услуга:</span>
-      ${can_manage_participants ? `<select id="d-service" style="width:auto" title="Услугу можно изменить в любой момент">
-        ${d.service ? '' : '<option value="" selected>— не указана, выберите —</option>'}
-        ${S.meta.services.map(sv => `<option ${sv===d.service?'selected':''}>${esc(sv)}</option>`).join('')}
-      </select><span class="muted">можно изменить в любой момент</span>` : `<b>${esc(d.service || 'не указана')}</b>`}
-      ${!d.service ? '<span class="badge red">услуга не указана</span>' : ''}</div>
+    <div class="muted">Услуга: <b>${esc(d.service || 'не указана')}</b></div>
     <div class="muted">${esc(d.address)}${d.area ? ' · ' + d.area + ' м²' : ''}</div>
     <h3 class="sec">Следующий шаг</h3>
     <div>${d.next_step ? esc(d.next_step) + (d.next_step_date ? ' · до ' + d.next_step_date : '') : '<span class="overdue">не задан</span>'}</div>
@@ -795,23 +789,12 @@ async function dealCard(id) {
     location.href = '/kp-generator.html?' + q.toString();
   };
   if (can_manage_participants) $('#d-edit').onclick = () => dealForm(d);
-  const serviceSelect = $('#d-service');
-  if (serviceSelect) serviceSelect.onchange = async e => {
-    if (!e.target.value) return;
-    try {
-      await api('/api/deals/' + id, { method:'PUT', body:{ service: e.target.value } });
-      S = await api('/api/state'); dealCard(id);
-    } catch (err) { alert(err.message); dealCard(id); }
-  };
   const nextBtn = can_manage_participants ? $('#d-next') : null;
-  if (nextBtn) nextBtn.onclick = async () => {
-    if (!confirm(`Создать отдельную сделку на ${nextSvc[1]} по этому объекту? Клиент, адрес и площадь подтянутся, останется указать сумму и предложить клиенту.`)) return;
-    const dt = addDateDays(localDateKey(), 7);
-    try { await api('/api/deals', { method:'POST', body:{ title: d.title + ' — ' + nextSvc[0], client_id: d.client_id,
-      stage:'new', service:nextSvc[0], address:d.address, area:d.area, source:d.source,
-      next_step:`Предложить ${nextSvc[1]} после ${nextSvc[2]}`, next_step_date:dt } });
-      closeModal(); tab = 'funnel'; await load();
-    } catch (e) { alert(e.message); }
+  if (nextBtn) nextBtn.onclick = () => {
+    leadForm({ client_id:d.client_id, title:d.title + ' — ' + nextSvc[0], service:nextSvc[0],
+      address:d.address, area:d.area, source:d.source,
+      next_step:`Предложить ${nextSvc[1]} после ${nextSvc[2]}`,
+      next_step_date:addDateDays(localDateKey(),7) });
   };
   const toDoneBtn = can_manage_participants ? $('#d-to-done') : null;
   if (toDoneBtn) toDoneBtn.onclick = async () => {
