@@ -258,6 +258,9 @@ function assert(cond, msg) { if (!cond) throw new Error('FAIL: ' + msg); console
       && !r.data.files.some(f => f.id === fileId), 'state manager не раскрывает чужие сделки, клиентов и файлы');
     assert(!r.data.supply_signals.some(s => s.deal_id === collabDealId),
       'менеджер не видит сигналы по чужому объекту даже если добавлен его участником');
+    assert(r.data.deals.find(d => d.id === collabDealId).attention_visible === false
+      && r.data.deals.find(d => d.id === managerDealId).attention_visible === true,
+      'видимость проблем отделена от доступа участника к карточке объекта');
     r = await req('/api/analytics');
     assert(r.status === 200 && r.data.debts.every(d => d.id !== dealId)
       && r.data.deadlines.every(d => d.id !== dealId), 'аналитика manager не раскрывает чужие суммы и сроки');
