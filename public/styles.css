@@ -807,7 +807,17 @@ tr:hover td{background:#fafbfd}
 }
 @media(max-width:560px){
   .wrap{padding:8px 9px 86px}
-  header.top{border-radius:7px}
+  header.top{display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-rows:auto auto;
+    align-items:center;gap:6px 9px;padding:8px 10px;border-radius:7px}
+  header.top .logo-box{grid-column:1;grid-row:1}
+  header.top .logo-box + div{grid-column:2;grid-row:1;min-width:0}
+  header.top .spacer{display:none}
+  header.top .sub{display:none}
+  header.top .user-chip{grid-column:1;grid-row:2;justify-self:start}
+  header.top .anim-switch{grid-column:3;grid-row:1;justify-self:end}
+  header.top #presence-ui{display:none}
+  header.top #push-ui{grid-column:2;grid-row:2;justify-self:end}
+  header.top #logout{grid-column:3;grid-row:2;justify-self:end}
   .quick-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
   .quick-actions button,.quick-actions a button{width:100%!important}
   .stats{margin:9px 0 12px}
