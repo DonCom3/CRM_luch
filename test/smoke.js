@@ -240,8 +240,8 @@ function assert(cond, msg) { if (!cond) throw new Error('FAIL: ' + msg); console
     r = await req(`/api/deal-costs/${cashOutId}/action`, { method: 'POST', body: { action: 'approve' } });
     assert(r.status === 403, 'менеджер не может сам согласовать кэш-аут');
     r = await req(`/api/deals/${collabDealId}/financials`, { method: 'POST', body: {
-      category: 'installation', name: 'Чужой монтаж', planned_amount: 1000 } });
-    assert(r.status === 403, 'участник не добавляет расходы к чужому объекту');
+      category: 'installation', name: 'Затраты назначенного участника', planned_amount: 1000 } });
+    assert(r.status === 201, 'назначенный участник добавляет плановые расходы к своему объекту');
     cookie = adminCookie;
     r = await req(`/api/deal-costs/${cashOutId}/action`, { method: 'POST', body: { action: 'approve' } });
     assert(r.status === 200, 'администратор согласует кэш-аут менеджера');
