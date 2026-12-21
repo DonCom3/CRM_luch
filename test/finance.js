@@ -44,7 +44,8 @@ const preContract = calc({ contractAmount: 1000000, contractDate: '2026-12-01', 
 assert.equal(preContract.ready, false);
 assert.equal(preContract.planned_profit, null);
 
-assert.match(server, /function canSeeAttentionDeal\(user, deal\)[\s\S]{0,150}user\.role === 'admin' \|\| deal\.created_by === user\.login/);
+assert.match(server, /function canSeeAttentionDeal\(user, deal\)[\s\S]{0,100}return canAccessDeal\(user, deal\)/,
+  'сигналы доступны создателю и назначенным участникам, admin видит все');
 assert.match(server, /\.filter\(d => canSeeAttentionDeal\(user, d\)\)/,
   'сигналы и аналитика ограничены владельцем объекта');
 assert.match(server, /if \(user\.role !== 'admin'\) return send\(res, 403, \{ error: 'Согласовать кэш-аут может только администратор' \}\)/,
