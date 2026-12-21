@@ -505,7 +505,7 @@ function dealForm(d = {}) {
     ${field('Дата заключения договора', inp('f-contract-date', d.contract_date, 'date'))}
     ${field('Дата окончания работ по договору', inp('f-contract-end', d.contract_end_date, 'date'))}
     ${field('Аванс, ₽', inp('f-advance', d.advance, 'number'))}
-    ${field('Оплачено, ₽', inp('f-paid', d.paid, 'number'))}
+    ${field('Оплачено дополнительно, ₽ (без аванса)', inp('f-paid', d.paid, 'number'))}
     ${field('Дата следующего платежа', inp('f-next-pay', d.next_payment_date, 'date'))}
     ${field('Причина отказа (обязательна при «Отказ»)', inp('f-refusal', d.refusal_reason))}
   </div><div class="err" id="f-err"></div>
@@ -1465,12 +1465,12 @@ async function viewAnalytics() {
     const ds = deals.filter(d => (d.contract_date || '').startsWith(key));
     months.push({ label: dt.toLocaleDateString('ru-RU', { month: 'short', timeZone: 'UTC' }),
       sum: ds.reduce((s, d) => s + (d.contract_amount || 0), 0),
-      paid: ds.reduce((s, d) => s + (d.paid || 0), 0) });
+      paid: ds.reduce((s, d) => s + (d.advance || 0) + (d.paid || 0), 0) });
   }
   const maxMonth = Math.max(1, ...months.map(m => m.sum));
   const moneyHtml = months.map(m => `<div class="j-col">
       <div class="j-col-bars"><i class="sum" style="height:${Math.round(m.sum / maxMonth * 100)}%" title="Договоры: ${money(m.sum)}"></i>
-      <i class="paid" style="height:${Math.round(m.paid / maxMonth * 100)}%" title="Оплачено: ${money(m.paid)}"></i></div>
+      <i class="paid" style="height:${Math.round(m.paid / maxMonth * 100)}%" title="Получено (аванс + оплаты): ${money(m.paid)}"></i></div>
       <span>${m.label}</span></div>`).join('');
 
   const radar = [...periodDeadlines.filter(d => d.contract_end_date).map(d => ({
@@ -1485,7 +1485,7 @@ async function viewAnalytics() {
   $('#view').innerHTML = `<div class="jarvis">
     <div class="j-head glass">
       <div><div class="j-title">ЛУЧ · АНАЛИТИКА</div>
-      <div class="muted">${now.toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' })} ·
+      <div class="muted">${now.toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Europe/Moscow' })} ·
         ${signals.length ? `<span class="overdue">сигналов внимания: ${signals.length}</span>` : 'все системы в норме'}</div></div>
       <div class="j-period">${[['month','Месяц'],['quarter','Квартал'],['year','Год'],['all','Всё время']]
         .map(([k, l]) => `<button data-period="${k}" class="${analyticsPeriod === k ? 'active' : ''}">${l}</button>`).join('')}</div>
@@ -1524,7 +1524,7 @@ async function viewAnalytics() {
       <section class="j-panel glass"><h2>Услуги</h2>
         <div class="muted" style="margin-bottom:8px">Цепочка: Проектирование → Монтаж → ТО</div>${servicesHtml}</section>
       <section class="j-panel glass"><h2>Деньги по месяцам</h2>
-        <div class="muted">Договоры (оранжевый) и оплачено (голубой), по дате заключения</div>
+        <div class="muted">Сумма договоров и получено (аванс + доп. оплаты), по дате заключения</div>
         <div class="j-chart">${moneyHtml}</div></section>
       <section class="j-panel glass"><h2>Снабжение</h2>
         <div class="row"><span style="flex:1">Закуплено по согласованным счетам</span><b class="j-num">${money(periodSupply.spent)}</b></div>
