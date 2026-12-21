@@ -2289,12 +2289,11 @@ function initViewerSearch(root, body, ext) {
   };
 }
 
-const PDFJS_VERSION = '3.11.174';
 async function renderPdfViewer(body, viewUrl, search) {
-  await loadScript(`https://cdnjs.cloudflare.com/ajax/libs/pdf.js/${PDFJS_VERSION}/pdf.min.js`);
+  await loadScript('/vendor/pdf.min.js');
   if (!window.pdfjsLib) throw new Error('pdf.js не загрузился');
   pdfjsLib.GlobalWorkerOptions.workerSrc =
-    `https://cdnjs.cloudflare.com/ajax/libs/pdf.js/${PDFJS_VERSION}/pdf.worker.min.js`;
+    '/vendor/pdf.worker.min.js';
   const r = await fetch(viewUrl);
   if (!r.ok) { const e = new Error('нет доступа'); e.access = true; throw e; }
   const pdf = await pdfjsLib.getDocument({ data: await r.arrayBuffer() }).promise;
