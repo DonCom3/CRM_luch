@@ -51,6 +51,8 @@ assert.match(server, /if \(user\.role !== 'admin'\) return send\(res, 403, \{ er
   'кэш-аут может согласовать только администратор');
 assert.match(server, /category === 'cash_out' && user\.role !== 'admin' \? 'pending' : 'approved'/,
   'кэш-аут менеджера попадает в расчёт только после согласования');
+assert.match(server, /kind:'cash_out_pending'[\s\S]{0,180}deal_id: deal\.id/,
+  'ожидающий кэш-аут попадает в персональные сигналы внимания');
 
 const app = fs.readFileSync(require.resolve('../public/app.js'), 'utf8');
 assert.match(app, /data-signal-deal=/, 'сигнал содержит идентификатор объекта для перехода');
