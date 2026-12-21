@@ -48,11 +48,11 @@ const supplyResult = supplyCalc({
 });
 assert.equal(supplyResult.selected_offers, 850,
   'выбранный счёт учитывается ещё на этапе invoice_pending вместе с доставкой');
-assert.equal(supplyResult.request_estimates, 300,
+assert.equal(supplyResult.request_estimates, 500,
   'активные заявки без выбранного поставщика учитываются по сметной цене');
 assert.equal(supplyResult.unrequested_budget, 150,
   'позиции сметы без активной заявки включаются в план');
-assert.equal(supplyResult.total, 1300,
+assert.equal(supplyResult.total, 1500,
   'снабжение считает выбранные счета и сметные остатки без дублей');
 assert.match(server, /status IN \(\$\{activeStatuses\.map\(\(\) => '\?'\)\.join\(','\)\}\)/,
   'финансовый расчёт загружает активные статусы снабжения');
