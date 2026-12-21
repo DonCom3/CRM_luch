@@ -2,7 +2,7 @@
 const CSP_NONCE = document.querySelector('meta[name="csp-nonce"]')?.content || '';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const money = n => (Number(n)||0).toLocaleString('ru-RU') + ' ₽';
+const money = n => (Number(n)||0).toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' }) + ' ₽';
 /* Даты интерфейса и графиков привязаны к календарю Москвы, а не к UTC устройства. */
 const localDateKey = (date = new Date()) => {
   const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Moscow',
@@ -371,7 +371,7 @@ function lastSeenText(iso) {
   if (mins < 60) return `был(а) ${mins} мин назад`;
   const hours = Math.floor(mins / 60);
   if (hours < 24) return `был(а) ${hours} ч назад`;
-  return 'был(а) ' + new Date(iso).toLocaleDateString('ru-RU');
+  return 'был(а) ' + new Date(iso).toLocaleDateString('ru-RU', { timeZone: 'Europe/Moscow' });
 }
 function renderPresence() {
   const box = $('#presence-ui');
@@ -628,7 +628,7 @@ async function dealCard(id) {
       if (!fs.length) return '';
       return `<div style="margin:8px 0"><b>${STAGE_LABELS[s]}</b>${fs.map(f => `
         <div class="row"><span style="flex:1">📎 <a href="#" data-file-view="${f.id}">${esc(f.filename)}</a>
-          <span class="muted">${Math.max(1, Math.round(f.size / 1024))} КБ · ${esc(f.uploaded_by)} · ${new Date(f.created_at).toLocaleDateString('ru-RU')}</span></span>
+          <span class="muted">${Math.max(1, Math.round(f.size / 1024))} КБ · ${esc(f.uploaded_by)} · ${new Date(f.created_at).toLocaleDateString('ru-RU', { timeZone: 'Europe/Moscow' })}</span></span>
           ${can_manage_participants ? `<button class="small danger" data-file-del="${f.id}">удалить</button>` : ''}</div>`).join('')}</div>`;
     }).join('') || '<div class="muted">Файлов пока нет</div>'}
     <h3 class="sec">Чек-лист документов</h3>
@@ -640,9 +640,9 @@ async function dealCard(id) {
       <input id="ev-text" placeholder="Что произошло…" style="flex:1;min-width:180px">
       <button class="primary" id="ev-add">Добавить</button></div>
     <div>${events.map(ev => `<div class="event"><span class="badge">${KIND_LABELS[ev.kind] || ev.kind}</span>
-      ${esc(ev.text)}<div class="muted">${esc(ev.created_by)} · ${new Date(ev.created_at).toLocaleString('ru-RU')}
+      ${esc(ev.text)}<div class="muted">${esc(ev.created_by)} · ${new Date(ev.created_at).toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' })}
       ${me.role === 'admin' || ev.created_by === me.login ? `<button class="small danger" data-ev-del="${ev.id}">удалить</button>` : ''}</div></div>`).join('') || '<div class="muted">Записей пока нет</div>'}</div>
-    <div class="muted" style="margin-top:12px">Создал: ${esc(d.created_by)} · изменил: ${esc(d.updated_by)} · ${new Date(d.updated_at).toLocaleString('ru-RU')}</div>
+    <div class="muted" style="margin-top:12px">Создал: ${esc(d.created_by)} · изменил: ${esc(d.updated_by)} · ${new Date(d.updated_at).toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' })}</div>
     <div style="display:flex;gap:10px;margin-top:14px;flex-wrap:wrap">
       ${can_manage_participants ? '<button class="primary" id="d-edit">Редактировать</button>' : ''}
       ${can_manage_participants && nextSvc ? `<button class="primary" id="d-next">Предложить ${nextSvc[1]} → новая сделка</button>` : ''}
@@ -1117,7 +1117,7 @@ function supplyRequestHtml(deal, data, req) {
     btns.push(`<button class="small danger" data-supply-action="cancel" data-req="${req.id}">Отменить</button>`);
   return `<div class="supply-req">
     <div class="row" style="border:none;padding-bottom:2px"><b>Заявка №${req.id} · ${esc(req.title)}</b>${supplyBadge(req.status)}
-      <span class="muted">${esc(req.created_by)} · ${new Date(req.created_at).toLocaleDateString('ru-RU')}
+      <span class="muted">${esc(req.created_by)} · ${new Date(req.created_at).toLocaleDateString('ru-RU', { timeZone: 'Europe/Moscow' })}
       ${req.limit_total ? '· лимит сметы ' + money(req.limit_total) : ''}
       ${req.payment_date ? '· оплата до ' + req.payment_date : ''}${req.delivery_date ? '· доставка ' + req.delivery_date : ''}
       ${req.paid_at ? '· оплачено ' + req.paid_at : ''}${req.received_at ? '· принято ' + req.received_at : ''}</span></div>
@@ -1576,11 +1576,11 @@ async function viewJournal() {
     user_disable:'отключил пользователя', user_enable:'включил пользователя' };
   $('#view').innerHTML = `<div class="list glass"><h2>Журнал действий ${a.scope === 'own' ? '(ваши действия)' : '(все пользователи)'}</h2>
     <table><tr><th>Когда</th><th>Кто</th><th>Действие</th><th>Что</th></tr>
-    ${a.rows.map(r => `<tr><td>${new Date(r.created_at).toLocaleString('ru-RU')}</td><td>${esc(r.login)}</td>
+    ${a.rows.map(r => `<tr><td>${new Date(r.created_at).toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' })}</td><td>${esc(r.login)}</td>
       <td>${ACTION[r.action] || r.action}</td><td>${esc(r.summary)}</td></tr>`).join('')}</table></div>
     ${me.role === 'admin' ? `<div class="list glass" style="margin-top:12px"><h2>Удалённые записи (мягкое удаление)</h2>
       ${a.deleted.map(d => `<div class="row"><span class="badge">${esc(d.entity)}</span>
-        <span style="flex:1">${esc(d.title)}</span><span class="muted">удалил ${esc(d.updated_by)} · ${new Date(d.deleted_at).toLocaleString('ru-RU')}</span></div>`).join('')
+        <span style="flex:1">${esc(d.title)}</span><span class="muted">удалил ${esc(d.updated_by)} · ${new Date(d.deleted_at).toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' })}</span></div>`).join('')
         || '<div class="muted">Удалённых записей нет</div>'}</div>` : ''}`;
 }
 
@@ -1609,7 +1609,7 @@ async function viewUsers() {
       <td>${u.disabled ? '<span class="muted">—</span>'
         : u.online ? '<span class="online-dot on"></span>онлайн'
         : `<span class="online-dot"></span><span class="muted">${lastSeenText(u.last_seen_at)}</span>`}</td>
-      <td>${new Date(u.created_at).toLocaleDateString('ru-RU')}</td>
+      <td>${new Date(u.created_at).toLocaleDateString('ru-RU', { timeZone: 'Europe/Moscow' })}</td>
       <td style="white-space:nowrap">
         <button class="small" data-u-reset="${u.id}">Сбросить пароль</button>
         ${u.login !== me.login ? `<button class="small ${u.disabled ? '' : 'danger'}" data-u-toggle="${u.id}" data-disabled="${u.disabled ? 0 : 1}">
@@ -1677,12 +1677,12 @@ function updateChatsBadge() {
 function chatListTime(iso) {
   if (!iso) return '';
   const dt = new Date(iso);
-  const today = new Date().toLocaleDateString('ru-RU');
-  const yest = new Date(Date.now() - 864e5).toLocaleDateString('ru-RU');
-  const key = dt.toLocaleDateString('ru-RU');
-  if (key === today) return dt.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+  const today = new Date().toLocaleDateString('ru-RU', { timeZone: 'Europe/Moscow' });
+  const yest = new Date(Date.now() - 864e5).toLocaleDateString('ru-RU', { timeZone: 'Europe/Moscow' });
+  const key = dt.toLocaleDateString('ru-RU', { timeZone: 'Europe/Moscow' });
+  if (key === today) return dt.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Moscow' });
   if (key === yest) return 'вчера';
-  return dt.toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' });
+  return dt.toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', timeZone: 'Europe/Moscow' });
 }
 function renderChatsItems() {
   const box = $('#chats-items');
@@ -1864,9 +1864,9 @@ function renderAddParticipant(deal) {
 }
 function chatMessageHtml(msg, prevDate, isNew = false) {
   const dt = new Date(msg.created_at);
-  const dateKey = dt.toLocaleDateString('ru-RU');
-  const todayKey = new Date().toLocaleDateString('ru-RU');
-  const yKey = new Date(Date.now() - 864e5).toLocaleDateString('ru-RU');
+  const dateKey = dt.toLocaleDateString('ru-RU', { timeZone: 'Europe/Moscow' });
+  const todayKey = new Date().toLocaleDateString('ru-RU', { timeZone: 'Europe/Moscow' });
+  const yKey = new Date(Date.now() - 864e5).toLocaleDateString('ru-RU', { timeZone: 'Europe/Moscow' });
   const sep = dateKey !== prevDate
     ? `<div class="chat-date">${dateKey === todayKey ? 'Сегодня' : dateKey === yKey ? 'Вчера' : dateKey}</div>` : '';
   const mine = msg.login === me.login;
@@ -1879,7 +1879,7 @@ function chatMessageHtml(msg, prevDate, isNew = false) {
       ${mine ? '' : `<div class="chat-author">${esc(msg.login)}</div>`}
       ${msg.text ? `<div class="chat-text">${esc(msg.text).replace(/\n/g, '<br>')}</div>` : ''}
       ${file}
-      <div class="chat-time">${dt.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}</div>
+      <div class="chat-time">${dt.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Moscow' })}</div>
     </div></div>` };
 }
 function appendChatMessages(messages, deal) {
@@ -2474,7 +2474,7 @@ async function openViewer(f) {
     <div class="viewer glass">
       <div class="viewer-head">
         <div class="viewer-head-main"><b class="viewer-title" title="${esc(f.filename)}">${esc(f.filename)}</b>
-          <div class="viewer-meta muted">Стадия: ${STAGE_LABELS[f.stage] || esc(f.stage || '—')} · загрузил ${esc(f.uploaded_by || '—')}${f.created_at ? ' · ' + new Date(f.created_at).toLocaleString('ru-RU') : ''}${f.size ? ' · ' + Math.max(1, Math.round(f.size / 1024)) + ' КБ' : ''}</div></div>
+          <div class="viewer-meta muted">Стадия: ${STAGE_LABELS[f.stage] || esc(f.stage || '—')} · загрузил ${esc(f.uploaded_by || '—')}${f.created_at ? ' · ' + new Date(f.created_at).toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' }) : ''}${f.size ? ' · ' + Math.max(1, Math.round(f.size / 1024)) + ' КБ' : ''}</div></div>
         <div class="viewer-actions">
           <span id="viewer-zoom"></span>
           <a href="/api/files/${f.id}" download><button class="primary small">⬇ Скачать оригинал</button></a>
