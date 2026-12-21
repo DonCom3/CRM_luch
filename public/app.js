@@ -490,7 +490,7 @@ async function leadCard(id) {
     ${events.map(e=>`<div class="event"><span class="badge">${e.kind==='stage'?'Этап':(KIND_LABELS[e.kind]||'Комментарий')}</span> ${esc(e.text)}<div class="muted">${esc(e.created_by)} · ${new Date(e.created_at).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})}</div></div>`).join('')||'<div class="muted">История пока пуста</div>'}
     <div class="row" style="margin-top:14px;flex-wrap:wrap">
       ${!l.converted_deal_id&&l.stage!=='lost'?'<button class="primary" id="lead-convert">Заключить сделку → передать в объекты</button>':''}
-      ${!l.converted_deal_id&&l.stage!=='lost'&&(me.role==='admin'||l.created_by===me.login)?'<button id="lead-edit">Изменить</button>':''}
+      ${!l.converted_deal_id&&(me.role==='admin'||l.created_by===me.login)?'<button id="lead-edit">Изменить</button>':''}
       ${l.converted_deal_id?'<button class="primary" id="lead-open-object">Открыть объект №'+l.converted_deal_id+'</button>':''}
       ${!l.converted_deal_id&&(me.role==='admin'||l.created_by===me.login)?'<button class="danger" id="lead-delete">Удалить продажу</button>':''}
       <button id="lead-close">Закрыть</button></div>`);
