@@ -74,7 +74,7 @@ function assert(cond, msg) { if (!cond) throw new Error('FAIL: ' + msg); console
       client_id: collabClientId, service: 'Монтаж', amount: 50000, stage: 'work' } });
     assert(r.status === 201, 'создана сделка для проверки прав участника'); const collabDealId = r.data.id;
     r = await req(`/api/deals/${collabDealId}/participants`, { method: 'POST', body: { login: 'Vilkov123' } });
-    assert(r.status === 200, 'менеджер добавлен участником сделки');
+    assert(r.status === 201 && Array.isArray(r.data.participants) && r.data.participants.some(x => x.login === 'Vilkov123'), 'менеджер добавлен участником сделки');
     r = await req('/api/deals', { method: 'POST', body: { title: 'Автосумма договора',
       service: 'Монтаж', amount: 30000, stage: 'proposal' } });
     assert(r.status === 201, 'сделка для проверки автосуммы создана'); const autoContractId = r.data.id;
