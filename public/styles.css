@@ -806,10 +806,10 @@ input[type="file"]::file-selector-button:hover{border-color:var(--accent);color:
   .deal-layout{display:block}
   .deal-chat{position:relative;top:auto;height:65vh;margin-top:14px}
   .chats-layout{display:block}
-  .chats-list,.chats-dialog{height:calc(100dvh - 180px);min-height:360px}
+  .chats-list,.chats-dialog{height:calc(100dvh - 190px);min-height:320px;max-height:calc(100dvh - 120px)}
   .chats-dialog{display:none}
-  .chats-layout.chat-open .chats-list{display:none}
-  .chats-layout.chat-open .chats-dialog{display:flex}
+  .chats-layout.has-active .chats-list{display:none}
+  .chats-layout.has-active .chats-dialog{display:flex}
   .chats-back{display:inline-flex}
   .j-grid{grid-template-columns:1fr}
   .modal-back{padding:10px}
@@ -848,6 +848,23 @@ input[type="file"]::file-selector-button:hover{border-color:var(--accent);color:
   .supply-item-row,.supply-item-row.offer{grid-template-columns:minmax(0,1fr) 70px 66px 34px}
   .supply-item-row>*:nth-child(4){grid-column:1/-1}
   .supply-item-row.offer>*:nth-child(5){grid-column:1/-1}
+
+  /* Mobile form fit: prevent long inputs and grids from widening the viewport. */
+  #view,.panel,.card,.glass,.modal{min-width:0;max-width:100%}
+  #view input:not([type=checkbox]):not([type=radio]),#view select,#view textarea,
+  .modal input:not([type=checkbox]):not([type=radio]),.modal select,.modal textarea{
+    min-width:0;max-width:100%;box-sizing:border-box;font-size:16px
+  }
+  #view .grid2,#view .grid3,#view .form-grid,.modal .grid2,.modal .grid3{
+    grid-template-columns:repeat(2,minmax(0,1fr));min-width:0
+  }
+  #view .toolbar{min-width:0;flex-wrap:wrap}
+  #view table{display:block;max-width:100%;overflow-x:auto}
+  .chats-layout.has-active .chats-dialog{min-height:0}
+  .chats-dialog .chat-head{min-width:0;gap:6px;padding:8px}
+  .chats-dialog .chats-dialog-title .muted{max-width:46vw}
+  .chat-input{gap:6px;padding:8px}
+  .chat-input textarea{min-width:0;font-size:16px}
 }
 @media(prefers-reduced-motion:reduce){
   *,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;transition-duration:.01ms!important}
