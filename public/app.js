@@ -87,6 +87,8 @@ async function api(path, opts = {}) {
     body: opts.body ? JSON.stringify(opts.body) : undefined });
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(data.error || 'Ошибка запроса');
+  if (opts.method && opts.method.toUpperCase() !== 'GET' && /\/api\/(supply|suppliers)(\/|$)/.test(url))
+    supplyDataCache = null;
   return data;
 }
 async function load() { S = await api('/api/state'); render(); }
@@ -635,7 +637,7 @@ const SUPPLY_STATUS = { draft:'Черновик', pending:'На согласов
   rejected:'Отклонена', rfq:'Запрос КП', competitive:'Конкурентный лист',
   invoice_pending:'Счёт на согласовании', to_pay:'К оплате', paid:'Оплачена',
   delivery:'Доставка', received:'Принята', cancelled:'Отменена' };
-let supplyFilter = '', supplyQuery = '';
+let supplyFilter = '', supplyQuery = '', supplyDataCache = null;
 const supplyBadge = st => `<span class="badge ${['pending','invoice_pending'].includes(st) ? 'gold' : st === 'rejected' || st === 'cancelled' ? 'red' : ''}">${SUPPLY_STATUS[st] || st}</span>`;
 const fileToBase64 = file => new Promise((resolve, reject) => {
   const r = new FileReader();
@@ -1059,8 +1061,9 @@ async function initSupply(deal) {
     if (f) openViewer(f); else alert('Файл счёта прикреплён к документам сделки — обновите карточку');
   });
 }
-async function viewSupply() {
-  const data = await api('/api/supply');
+async function viewSupply(force = false) {
+  if (force || !supplyDataCache) supplyDataCache = await api('/api/supply');
+  const data = supplyDataCache;
   const q = supplyQuery.toLowerCase();
   const list = data.requests.filter(r => (!supplyFilter || r.status === supplyFilter) &&
     (!q || [r.deal_title, r.title, r.created_by].join(' ').toLowerCase().includes(q)));
