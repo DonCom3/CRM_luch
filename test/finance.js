@@ -33,7 +33,7 @@ assert.equal(result.other, 5000);
 assert.equal(result.pending_cash_out, 10000);
 assert.equal(result.total_expenses, 425000);
 assert.equal(result.planned_profit, 575000);
-assert.equal(result.margin_percent, 57.5);
+assert.ok(Math.abs(result.margin_percent - 57.5) < 1e-9);
 
 const incomplete = calc({ contractAmount: 1000000, contractDate: '', stage: 'work', supplyCost: 0, costItems: [] });
 assert.equal(incomplete.ready, false);
@@ -51,5 +51,10 @@ assert.match(server, /if \(user\.role !== 'admin'\) return send\(res, 403, \{ er
   'кэш-аут может согласовать только администратор');
 assert.match(server, /category === 'cash_out' && user\.role !== 'admin' \? 'pending' : 'approved'/,
   'кэш-аут менеджера попадает в расчёт только после согласования');
+
+const app = fs.readFileSync(require.resolve('../public/app.js'), 'utf8');
+assert.match(app, /data-signal-deal=/, 'сигнал содержит идентификатор объекта для перехода');
+assert.match(app, /document\.querySelectorAll\('\[data-signal-deal\]'\)[\s\S]{0,250}dealCard\(Number\(el\.dataset\.signalDeal\)\)/,
+  'клик по сигналу открывает связанную карточку объекта');
 
 console.log('FINANCE REGRESSION TEST PASSED');
