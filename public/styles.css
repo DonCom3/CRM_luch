@@ -837,7 +837,7 @@ input[type="file"]::file-selector-button:hover{border-color:var(--accent);color:
   .toolbar{align-items:stretch}
   .toolbar button{flex:1 1 auto}
   .toolbar select,.toolbar input:not([type=checkbox]){width:100%;max-width:none}
-  .deal-tabs{display:flex}
+  .deal-tabs{display:flex;padding-right:44px}
   .viewer-back{padding:0}
   .viewer{height:100dvh;border-radius:0}
   .viewer-head{gap:6px;padding:9px}
