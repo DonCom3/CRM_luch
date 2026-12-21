@@ -605,7 +605,8 @@ async function api(req, res, url) {
     audit(user.login, 'update', 'backup', null, 'Скачана резервная копия базы CRM');
     res.writeHead(200, { 'Content-Type': 'application/octet-stream',
       'Content-Disposition': `attachment; filename="crm-backup-${today()}.db"`,
-      'Content-Length': data.length });
+      'Content-Length': data.length, 'Cache-Control': 'private, no-store, max-age=0',
+      'Pragma': 'no-cache', 'X-Content-Type-Options': 'nosniff' });
     return res.end(data);
   }
 
