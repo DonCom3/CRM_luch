@@ -15,7 +15,7 @@ const input = { checked: true, attrs: {}, setAttribute(k,v){this.attrs[k]=v;} };
 const root = { dataset: {} };
 const frames = [];
 const sandbox = {
-  document: { documentElement: root, querySelector: () => input },
+  document: { documentElement: root, querySelector: () => input, querySelectorAll: () => [] },
   localStorage: { getItem: key => saved.get(key) || null, setItem: (key,value) => saved.set(key,value) },
   window: { matchMedia: () => ({ matches: false }) },
   money: value => String(Math.round(value)),
@@ -63,7 +63,7 @@ assert.equal(element.classes.has('num-changed'), false);
 const reducedInput = { checked:false, attrs:{}, setAttribute(k,v){this.attrs[k]=v;} };
 const reducedRoot = { dataset:{} };
 const reduced = {
-  document:{documentElement:reducedRoot,querySelector:()=>reducedInput},
+  document:{documentElement:reducedRoot,querySelector:()=>reducedInput,querySelectorAll:()=>[]},
   localStorage:{getItem:()=>null,setItem:()=>{}},
   window:{matchMedia:()=>({matches:true})},
   money:value=>String(Math.round(value)),
