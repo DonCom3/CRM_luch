@@ -59,6 +59,30 @@ assert.match(server, /status IN \(\$\{activeStatuses\.map\(\(\) => '\?'\)\.join\
 assert.match(server, /supplyCost: supply\.total/,
   'снабжение передаётся в расчёт планируемой прибыли');
 
+
+/* Regression: a request created from a manually entered budget may have lost
+   budget_item_id in older records. Exact name+unit matching must prevent
+   adding the same budget line once as a request and again as leftover budget. */
+const noIdDuplicate = supplyCalc({
+  budgetItems: [{ id: 501, name: 'Кабель огнестойкий КПСнг(А)-FRLS', qty: 1000, unit: 'м', limit_price: 811.97183 }],
+  requests: [{ id: 502, status: 'pending', items: [
+    { id: 503, budget_item_id: null, name: 'Кабель огнестойкий КПСнг(А)-FRLS', qty: 1000, unit: 'м', limit_price: 811.97183 }
+  ] }]
+});
+assert.equal(noIdDuplicate.total, 811971.83,
+  'сметная позиция и её заявка не суммируются повторно при отсутствующем budget_item_id');
+
+const selectedOfferNoIdDuplicate = supplyCalc({
+  budgetItems: [{ id: 601, name: 'Кабель огнестойкий КПСнг(А)-FRLS', qty: 1000, unit: 'м', limit_price: 811.97183 }],
+  requests: [{ id: 602, status: 'invoice_pending', selected_offer_id: 603, items: [
+    { id: 604, budget_item_id: null, name: 'Кабель огнестойкий КПСнг(А)-FRLS', qty: 1000, unit: 'м', limit_price: 811.97183 }
+  ], selected_offer: { id: 603, delivery_cost: 0, items: [
+    { request_item_id: 604, name: 'Кабель огнестойкий КПСнг(А)-FRLS', qty: 1000, unit: 'м', price: 428.02817 }
+  ] } }]
+});
+assert.equal(selectedOfferNoIdDuplicate.total, 428028.17,
+  'выбранное предложение заменяет сметную цену той же позиции, а не прибавляется к ней');
+
 const result = calc({
   contractAmount: 1000000, contractDate: '2026-12-01', stage: 'work', supplyCost: 200000,
   costItems: [
