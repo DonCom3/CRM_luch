@@ -93,6 +93,14 @@ async function subscribePush(who, name) {
       { name: 'Клапан пожарный', qty: 10, unit: 'шт', limit_price: 5000 },
     ] } });
     assert(r.status === 201 && r.data.budget_items.length === 2, 'позиции бюджета заведены');
+    r = await req('mgr', `/api/deals/${dealId}/supply/budget-items`, { method: 'POST',
+      body: { items: [], replace: true } });
+    assert(r.status === 201 && r.data.budget_items.length === 0, 'полная очистка позиций сметы разрешена при replace=true');
+    r = await req('mgr', `/api/deals/${dealId}/supply/budget-items`, { method: 'POST', body: { items: [
+      { name: 'Труба стальная Ду50', qty: 100, unit: 'м', limit_price: 1000 },
+      { name: 'Клапан пожарный', qty: 10, unit: 'шт', limit_price: 5000 },
+    ] } });
+    assert(r.status === 201 && r.data.budget_items.length === 2, 'позиции сметы восстановлены после проверки очистки');
     const budgetItemId = r.data.budget_items[0].id;
 
     /* заявка менеджером → на согласование, сам согласовать не может */
