@@ -59,10 +59,6 @@ h3.sec{margin:20px 0 8px;font-size:13px;font-weight:600;
 .wrap{width:100%;margin:0;padding:16px 16px 16px 104px;position:relative}
 
 /* ===== 4. Шапка ===== */
-header.top{
-  display:flex;align-items:center;gap:14px;padding:10px 16px;
-  flex-wrap:wrap;border-radius:var(--r-lg);
-}
 .logo-box{
   background:#f2efe6;border-radius:var(--r-md);
   padding:5px 10px;display:flex;align-items:center;
@@ -1115,7 +1111,7 @@ html[data-anim="off"] .anim-track:after{transition:none!important}
 #view .row>*{min-width:0;max-width:100%}
 #view .grid2{grid-template-columns:repeat(2,minmax(0,1fr))}
 #view .grid2>*{min-width:0}
-#view .stats,#view .sales-summary{grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr))}
+.wrap>.stats,#view .sales-summary{grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr))}
 #view .toolbar{min-width:0;flex-wrap:wrap;align-items:center}
 #view .toolbar>*{min-width:0;max-width:100%}
 #view .section-intro{min-width:0;flex-wrap:wrap}
@@ -1144,6 +1140,7 @@ html[data-anim="off"] .anim-track:after{transition:none!important}
   #view .col.mobile-active{display:block;min-height:180px}
 }
 @media(max-width:760px){
+  .wrap>.stats,#view .sales-summary{grid-template-columns:repeat(2,minmax(0,1fr))}
   #view .grid2,#view .grid3,#view .form-grid,.modal .grid2,.modal .grid3{
     grid-template-columns:minmax(0,1fr);min-width:0
   }
@@ -1153,7 +1150,7 @@ html[data-anim="off"] .anim-track:after{transition:none!important}
   #view .section-intro{align-items:flex-start}
 }
 @media(max-width:380px){
-  #view .stats,#view .sales-summary{grid-template-columns:minmax(0,1fr)}
+  .wrap>.stats,#view .sales-summary{grid-template-columns:minmax(0,1fr)}
 }
 
 /* The final header is defined once above; these rules only set its graphite palette. */
