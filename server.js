@@ -454,8 +454,8 @@ function dealFinancials(deal) {
       return { ...request, items, selected_offer };
     });
   const supply = calculateSupplyCost({ budgetItems, requests });
-  const budgetTotal = budgetItems.reduce((sum, item) =>
-    sum + Math.max(0, Number(item.qty) || 0) * Math.max(0, Number(item.limit_price) || 0), 0);
+  const budgetTotal = isInstallationService(deal.service) ? budgetItems.reduce((sum, item) =>
+    sum + Math.max(0, Number(item.qty) || 0) * Math.max(0, Number(item.limit_price) || 0), 0) : 0;
   const items = db.prepare('SELECT * FROM deal_cost_items WHERE deal_id=? AND deleted_at IS NULL ORDER BY id').all(deal.id);
   return { ...calculateDealProfit({ contractAmount, contractDate: deal.contract_date, stage: deal.stage,
       budgetCost: budgetTotal, supplyCost: supply.total, costItems: items }),
@@ -482,11 +482,11 @@ function createActualProfitSnapshot(dealId, actor) {
   const contractAmount = Number(deal.contract_amount > 0 ? deal.contract_amount : deal.amount) || 0;
   if (!(contractAmount > 0)) return { created: false, reason: 'contract_amount_missing' };
 
-  const paidRequests = db.prepare(`SELECT r.id, r.title, r.paid_at, o.id AS offer_id, o.delivery_cost
+  const paidRequests = isInstallationService(deal.service) ? db.prepare(`SELECT r.id, r.title, r.paid_at, o.id AS offer_id, o.delivery_cost
     FROM supply_requests r JOIN supply_offers o ON o.id=r.selected_offer_id AND o.request_id=r.id AND o.deleted_at IS NULL
     WHERE r.deal_id=? AND r.deleted_at IS NULL
       AND (r.status='paid' OR (r.status IN ('delivery','received') AND r.paid_at IS NOT NULL))
-    ORDER BY r.id`).all(dealId);
+    ORDER BY r.id`).all(dealId) : [];
   const paidSupply = paidRequests.map(r => {
     const goods = db.prepare('SELECT COALESCE(SUM(qty*price),0) AS total FROM supply_offer_items WHERE offer_id=?')
       .get(r.offer_id).total || 0;
