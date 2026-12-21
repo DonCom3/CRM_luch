@@ -106,8 +106,24 @@ CREATE TABLE IF NOT EXISTS deal_cost_items(
   name TEXT NOT NULL, planned_amount REAL NOT NULL CHECK(planned_amount >= 0),
   status TEXT NOT NULL DEFAULT 'approved' CHECK(status IN ('pending','approved','rejected')),
   created_by TEXT NOT NULL, approved_by TEXT, approved_at TEXT,
+  actual_amount REAL, payment_status TEXT NOT NULL DEFAULT 'unpaid',
+  paid_by TEXT, paid_at TEXT,
   created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT);
 CREATE INDEX IF NOT EXISTS idx_deal_cost_items_deal ON deal_cost_items(deal_id, deleted_at, status);
+CREATE TABLE IF NOT EXISTS deal_profit_snapshots(
+  id INTEGER PRIMARY KEY, deal_id INTEGER NOT NULL UNIQUE REFERENCES deals(id),
+  contract_amount REAL NOT NULL, equipment_actual REAL NOT NULL,
+  installation_actual REAL NOT NULL, commissioning_actual REAL NOT NULL,
+  cash_out_actual REAL NOT NULL, other_actual REAL NOT NULL,
+  actual_expenses REAL NOT NULL, base_actual_profit REAL NOT NULL,
+  adjustment_amount REAL NOT NULL DEFAULT 0, actual_profit REAL NOT NULL,
+  margin_percent REAL NOT NULL, task_count INTEGER NOT NULL DEFAULT 0,
+  details_json TEXT NOT NULL, created_by TEXT NOT NULL, created_at TEXT NOT NULL,
+  adjustment_reason TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS deal_profit_snapshot_history(
+  id INTEGER PRIMARY KEY, snapshot_id INTEGER NOT NULL REFERENCES deal_profit_snapshots(id),
+  previous_adjustment REAL NOT NULL, new_adjustment REAL NOT NULL,
+  reason TEXT NOT NULL, changed_by TEXT NOT NULL, changed_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS audit_log(
   id INTEGER PRIMARY KEY, login TEXT, action TEXT NOT NULL, entity TEXT NOT NULL,
   entity_id INTEGER, summary TEXT DEFAULT '', created_at TEXT NOT NULL);
@@ -123,6 +139,13 @@ for (const [col, def] of [['full_name', "TEXT NOT NULL DEFAULT ''"], ['phone', "
     db.exec(`ALTER TABLE users ADD COLUMN ${col} ${def}`);
 if (!db.prepare("SELECT name FROM pragma_table_info('deals') WHERE name='budget_amount'").get())
   db.exec('ALTER TABLE deals ADD COLUMN budget_amount REAL NOT NULL DEFAULT 0');
+for (const [col, def] of [
+  ['actual_amount', 'REAL'], ['payment_status', "TEXT NOT NULL DEFAULT 'unpaid'"],
+  ['paid_by', 'TEXT'], ['paid_at', 'TEXT']
+]) {
+  if (!db.prepare("SELECT name FROM pragma_table_info('deal_cost_items') WHERE name=?").get(col))
+    db.exec(`ALTER TABLE deal_cost_items ADD COLUMN ${col} ${def}`);
+}
 for (const col of ['contract_date','contract_end_date','to_done_month'])
   if (!db.prepare(`SELECT name FROM pragma_table_info('deals') WHERE name='${col}'`).get())
     db.exec(`ALTER TABLE deals ADD COLUMN ${col} TEXT DEFAULT ''`);
@@ -413,7 +436,74 @@ function dealFinancials(deal) {
   const items = db.prepare('SELECT * FROM deal_cost_items WHERE deal_id=? AND deleted_at IS NULL ORDER BY id').all(deal.id);
   return { ...calculateDealProfit({ contractAmount, contractDate: deal.contract_date, stage: deal.stage,
       budgetCost: budgetTotal, supplyCost: supply.total, costItems: items }),
-    equipment_breakdown: supply, cost_items: items };
+    equipment_breakdown: supply, cost_items: items,
+    actual_snapshot: getActualProfitSnapshot(deal.id) };
+}
+const roundMoney = value => Math.round((Number(value) + Number.EPSILON) * 100) / 100;
+function getActualProfitSnapshot(dealId) {
+  const row = db.prepare('SELECT * FROM deal_profit_snapshots WHERE deal_id=?').get(dealId);
+  if (!row) return null;
+  let details = {};
+  try { details = JSON.parse(row.details_json || '{}'); } catch {}
+  const history = db.prepare('SELECT previous_adjustment,new_adjustment,reason,changed_by,changed_at FROM deal_profit_snapshot_history WHERE snapshot_id=? ORDER BY id DESC')
+    .all(row.id);
+  return { ...row, details, history };
+}
+function createActualProfitSnapshot(dealId, actor) {
+  const deal = db.prepare('SELECT * FROM deals WHERE id=? AND deleted_at IS NULL').get(dealId);
+  if (!deal || deal.stage !== 'done') return { created: false, reason: 'deal_not_closed' };
+  const existing = getActualProfitSnapshot(dealId);
+  if (existing) return { created: false, snapshot: existing };
+  const tasks = db.prepare('SELECT COUNT(*) AS total, SUM(CASE WHEN done=0 THEN 1 ELSE 0 END) AS pending FROM tasks WHERE deal_id=? AND deleted_at IS NULL').get(dealId);
+  if (Number(tasks.pending || 0) > 0) return { created: false, reason: 'tasks_pending' };
+  const contractAmount = Number(deal.contract_amount > 0 ? deal.contract_amount : deal.amount) || 0;
+  if (!(contractAmount > 0)) return { created: false, reason: 'contract_amount_missing' };
+
+  const paidRequests = db.prepare(`SELECT r.id, r.title, r.paid_at, o.id AS offer_id, o.delivery_cost
+    FROM supply_requests r JOIN supply_offers o ON o.id=r.selected_offer_id AND o.request_id=r.id AND o.deleted_at IS NULL
+    WHERE r.deal_id=? AND r.deleted_at IS NULL
+      AND (r.status='paid' OR (r.status IN ('delivery','received') AND r.paid_at IS NOT NULL))
+    ORDER BY r.id`).all(dealId);
+  const paidSupply = paidRequests.map(r => {
+    const goods = db.prepare('SELECT COALESCE(SUM(qty*price),0) AS total FROM supply_offer_items WHERE offer_id=?')
+      .get(r.offer_id).total || 0;
+    return { request_id: r.id, title: r.title, goods: roundMoney(goods),
+      delivery: roundMoney(r.delivery_cost || 0), total: roundMoney(goods + (r.delivery_cost || 0)), paid_at: r.paid_at || null };
+  });
+  const equipmentActual = roundMoney(paidSupply.reduce((sum, x) => sum + x.total, 0));
+  const paidCosts = db.prepare(`SELECT id, category, name, planned_amount, actual_amount, paid_at
+    FROM deal_cost_items WHERE deal_id=? AND deleted_at IS NULL
+      AND status='approved' AND payment_status='paid' ORDER BY id`).all(dealId);
+  const categoryTotal = category => roundMoney(paidCosts.filter(x => x.category === category)
+    .reduce((sum, x) => sum + Number(x.actual_amount == null ? x.planned_amount : x.actual_amount), 0));
+  const installation = categoryTotal('installation');
+  const commissioning = categoryTotal('commissioning');
+  const cashOut = categoryTotal('cash_out');
+  const other = categoryTotal('other');
+  const actualExpenses = roundMoney(equipmentActual + installation + commissioning + cashOut + other);
+  const baseActualProfit = roundMoney(contractAmount - actualExpenses);
+  const margin = contractAmount > 0 ? roundMoney(baseActualProfit / contractAmount * 100) : 0;
+  const details = { paid_supply: paidSupply, paid_costs: paidCosts.map(x => ({
+    id: x.id, category: x.category, name: x.name,
+    amount: roundMoney(x.actual_amount == null ? x.planned_amount : x.actual_amount), paid_at: x.paid_at || null
+  })) };
+  const stamp = now();
+  const result = db.prepare(`INSERT OR IGNORE INTO deal_profit_snapshots(
+    deal_id,contract_amount,equipment_actual,installation_actual,commissioning_actual,
+    cash_out_actual,other_actual,actual_expenses,base_actual_profit,adjustment_amount,
+    actual_profit,margin_percent,task_count,details_json,created_by,created_at)
+    VALUES(?,?,?,?,?,?,?,?,?,0,?,?,?,?,?,?)`).run(
+      dealId, contractAmount, equipmentActual, installation, commissioning, cashOut, other,
+      actualExpenses, baseActualProfit, baseActualProfit, margin, Number(tasks.total || 0),
+      JSON.stringify(details), actor, stamp);
+  const snapshot = getActualProfitSnapshot(dealId);
+  if (result.changes) {
+    audit(actor, 'create', 'deal_profit_snapshot', dealId,
+      `Зафиксирована фактическая прибыль объекта «${deal.title}»: ${snapshot.actual_profit.toLocaleString('ru-RU')} ₽`);
+    db.prepare('INSERT INTO deal_events(deal_id,kind,text,created_by,created_at) VALUES(?,?,?,?,?)')
+      .run(dealId, 'comment', `Фактическая прибыль зафиксирована: ${snapshot.actual_profit.toLocaleString('ru-RU')} ₽. Учтены только оплаченные закупки и расходы.`, actor, stamp);
+  }
+  return { created: !!result.changes, snapshot };
 }
 function dealRow(d) {
   const docs = {};
@@ -885,6 +975,15 @@ async function api(req, res, url) {
     const d = v.deal;
     if (['contract','work','done'].includes(d.stage) && !(d.contract_amount > 0) && d.amount > 0)
       d.contract_amount = d.amount;
+    if (cur.stage === 'done' && d.stage !== 'done')
+      return send(res, 409, { error: 'Закрытый объект нельзя повторно открыть: фактическая прибыль уже зафиксирована' });
+    if (cur.stage !== 'done' && d.stage === 'done') {
+      const openTasks = db.prepare('SELECT COUNT(*) AS n FROM tasks WHERE deal_id=? AND deleted_at IS NULL AND done=0').get(id).n;
+      if (openTasks > 0)
+        return send(res, 409, { error: `Нельзя закрыть объект: осталось незавершённых задач — ${openTasks}` });
+      if (!(Number(d.contract_amount || d.amount) > 0))
+        return send(res, 400, { error: 'Перед закрытием объекта укажите сумму договора' });
+    }
     if (d.client_id && d.client_id !== cur.client_id) {
       const client = db.prepare('SELECT * FROM clients WHERE id=? AND deleted_at IS NULL').get(d.client_id);
       if (!client) return send(res, 400, { error: 'Клиент не найден' });
@@ -904,9 +1003,11 @@ async function api(req, res, url) {
     if (cur.service !== d.service)
       db.prepare('INSERT INTO deal_events(deal_id,kind,text,created_by,created_at) VALUES(?,?,?,?,?)')
         .run(id, 'comment', `Услуга изменена: ${cur.service || 'не указана'} → ${d.service}`, user.login, now());
-    if (cur.stage !== d.stage)
+    if (cur.stage !== d.stage) {
       notifyDeal(cur, user.login, { title: cur.title,
         body: `Объект перешёл: ${STAGE_LABELS[cur.stage]} → ${STAGE_LABELS[d.stage]} · ${user.login}` });
+      if (d.stage === 'done') createActualProfitSnapshot(id, user.login);
+    }
     return send(res, 200, { ok: true });
   }
   m = p.match(/^\/api\/deals\/(\d+)\/events$/);
@@ -1623,7 +1724,7 @@ async function api(req, res, url) {
       return done('оплачена', to, `Заявка №${reqRow.id} оплачена`);
     }
     if (action === 'mark_delivery') {
-      if (!['paid','to_pay'].includes(reqRow.status)) return send(res, 400, { error: 'Доставка — после оплаты счёта' });
+      if (reqRow.status !== 'paid') return send(res, 400, { error: 'Доставка — только после фактической оплаты счёта' });
       setStatus('delivery', ', delivery_date=COALESCE(NULLIF(delivery_date,\'\'), ?)', [str(b.delivery_date, 32) || today()]);
       return done('доставка на объект', null, '');
     }
@@ -1653,6 +1754,8 @@ async function api(req, res, url) {
     if (dealId && !linkedDeal) return send(res, 400, { error: 'Объект не найден' });
     if (linkedDeal && !canAccessDeal(user, linkedDeal))
       return send(res, 403, { error: 'Нет доступа к выбранному объекту' });
+    if (linkedDeal && linkedDeal.stage === 'done')
+      return send(res, 409, { error: 'Нельзя добавлять задачи к закрытому объекту' });
     if (clientId) {
       const client = db.prepare('SELECT * FROM clients WHERE id=? AND deleted_at IS NULL').get(clientId);
       if (!client) return send(res, 400, { error: 'Клиент не найден' });
@@ -1674,6 +1777,10 @@ async function api(req, res, url) {
     if (!cur) return send(res, 404, { error: 'Задача не найдена' });
     if (user.role !== 'admin' && cur.created_by !== user.login)
       return send(res, 403, { error: 'Задачу может изменять только её автор или администратор' });
+    const linkedDealForTask = cur.deal_id
+      ? db.prepare('SELECT * FROM deals WHERE id=? AND deleted_at IS NULL').get(cur.deal_id) : null;
+    if (linkedDealForTask && linkedDealForTask.stage === 'done')
+      return send(res, 409, { error: 'Задачи закрытого объекта нельзя изменять: фактическая прибыль уже зафиксирована' });
     if (method === 'DELETE') {
       db.prepare('UPDATE tasks SET deleted_at=?, updated_by=? WHERE id=?').run(now(), user.login, id);
       audit(user.login, 'delete', 'task', id, `Удалена задача «${cur.title}» (мягкое удаление)`);
@@ -1718,6 +1825,28 @@ async function api(req, res, url) {
       { title: deal.title, body: `Кэш-аут ${amount.toLocaleString('ru-RU')} ₽ ожидает согласования · ${user.login}`, url: `/?deal=${deal.id}`, tag: `cashout-${result.lastInsertRowid}` });
     return send(res, 201, { financials: dealFinancials(deal), id: Number(result.lastInsertRowid) });
   }
+  m = p.match(/^\/api\/deal-costs\/(\d+)\/payment$/);
+  if (m && method === 'POST') {
+    const item = db.prepare('SELECT * FROM deal_cost_items WHERE id=? AND deleted_at IS NULL').get(Number(m[1]));
+    if (!item) return send(res, 404, { error: 'Расход не найден' });
+    const deal = db.prepare('SELECT * FROM deals WHERE id=? AND deleted_at IS NULL').get(item.deal_id);
+    if (!deal || !canAccessDeal(user, deal)) return send(res, 403, { error: 'Нет доступа к расходам этого объекта' });
+    if (item.status !== 'approved') return send(res, 409, { error: 'Сначала расход должен быть согласован' });
+    if (item.payment_status === 'paid') return send(res, 409, { error: 'Этот расход уже отмечен как оплаченный' });
+    const b = await readBody(req);
+    const actualAmount = b.actual_amount === undefined || b.actual_amount === ''
+      ? Number(item.planned_amount) : Number(b.actual_amount);
+    if (!Number.isFinite(actualAmount) || actualAmount < 0)
+      return send(res, 400, { error: 'Фактическая сумма должна быть числом не меньше нуля' });
+    const stamp = now();
+    db.prepare("UPDATE deal_cost_items SET actual_amount=?,payment_status='paid',paid_by=?,paid_at=?,updated_at=? WHERE id=?")
+      .run(roundMoney(actualAmount), user.login, stamp, stamp, item.id);
+    audit(user.login, 'update', 'deal_cost_item', item.id,
+      `Расход «${item.name}» по объекту «${deal.title}» отмечен оплаченным: ${roundMoney(actualAmount).toLocaleString('ru-RU')} ₽`);
+    db.prepare('INSERT INTO deal_events(deal_id,kind,text,created_by,created_at) VALUES(?,?,?,?,?)')
+      .run(deal.id, 'comment', `Расход «${item.name}» отмечен как оплаченный: ${roundMoney(actualAmount).toLocaleString('ru-RU')} ₽.`, user.login, stamp);
+    return send(res, 200, { ok: true, financials: dealFinancials(deal) });
+  }
   m = p.match(/^\/api\/deal-costs\/(\d+)\/action$/);
   if (m && method === 'POST') {
     if (user.role !== 'admin') return send(res, 403, { error: 'Согласовать кэш-аут может только администратор' });
@@ -1749,6 +1878,45 @@ async function api(req, res, url) {
       return send(res, 403, { error: 'Согласованный кэш-аут может удалить только администратор' });
     db.prepare('UPDATE deal_cost_items SET deleted_at=?,updated_at=? WHERE id=?').run(now(), now(), item.id);
     audit(user.login, 'delete', 'deal_cost_item', item.id, `Удалён расход «${item.name}» объекта «${deal.title}»`);
+    return send(res, 200, { ok: true, financials: dealFinancials(deal) });
+  }
+
+  m = p.match(/^\/api\/deals\/(\d+)\/actual-profit\/finalize$/);
+  if (m && method === 'POST') {
+    if (user.role !== 'admin') return send(res, 403, { error: 'Зафиксировать фактическую прибыль может только администратор' });
+    const id = Number(m[1]);
+    const deal = db.prepare('SELECT * FROM deals WHERE id=? AND deleted_at IS NULL').get(id);
+    if (!deal) return send(res, 404, { error: 'Объект не найден' });
+    if (deal.stage !== 'done') return send(res, 409, { error: 'Сначала закройте объект' });
+    const result = createActualProfitSnapshot(id, user.login);
+    if (!result.snapshot) return send(res, 409, { error: result.reason === 'tasks_pending'
+      ? 'Есть незавершённые задачи объекта' : 'Не указана сумма договора' });
+    return send(res, result.created ? 201 : 200, { ok: true, financials: dealFinancials(deal) });
+  }
+  m = p.match(/^\/api\/deals\/(\d+)\/actual-profit\/correction$/);
+  if (m && method === 'POST') {
+    if (user.role !== 'admin') return send(res, 403, { error: 'Корректировать фактическую прибыль может только администратор' });
+    const id = Number(m[1]);
+    const snapshot = db.prepare('SELECT * FROM deal_profit_snapshots WHERE deal_id=?').get(id);
+    if (!snapshot) return send(res, 404, { error: 'Фактическая прибыль ещё не зафиксирована' });
+    const b = await readBody(req);
+    const adjustment = Number(b.adjustment_amount);
+    const reason = str(b.reason, 500);
+    if (!Number.isFinite(adjustment) || !reason)
+      return send(res, 400, { error: 'Укажите сумму корректировки и причину' });
+    const nextAdjustment = roundMoney(adjustment);
+    const nextProfit = roundMoney(snapshot.base_actual_profit + nextAdjustment);
+    const nextMargin = snapshot.contract_amount > 0 ? roundMoney(nextProfit / snapshot.contract_amount * 100) : 0;
+    const stamp = now();
+    db.prepare('INSERT INTO deal_profit_snapshot_history(snapshot_id,previous_adjustment,new_adjustment,reason,changed_by,changed_at) VALUES(?,?,?,?,?,?)')
+      .run(snapshot.id, snapshot.adjustment_amount || 0, nextAdjustment, reason, user.login, stamp);
+    db.prepare('UPDATE deal_profit_snapshots SET adjustment_amount=?,actual_profit=?,margin_percent=?,adjustment_reason=? WHERE id=?')
+      .run(nextAdjustment, nextProfit, nextMargin, reason, snapshot.id);
+    const deal = db.prepare('SELECT * FROM deals WHERE id=?').get(id);
+    audit(user.login, 'update', 'deal_profit_snapshot', id,
+      `Администратор скорректировал фактическую прибыль объекта «${deal.title}»: ${nextProfit.toLocaleString('ru-RU')} ₽. Причина: ${reason}`);
+    db.prepare('INSERT INTO deal_events(deal_id,kind,text,created_by,created_at) VALUES(?,?,?,?,?)')
+      .run(id, 'comment', `Администратор скорректировал фактическую прибыль до ${nextProfit.toLocaleString('ru-RU')} ₽. Причина: ${reason}`, user.login, stamp);
     return send(res, 200, { ok: true, financials: dealFinancials(deal) });
   }
 
