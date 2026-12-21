@@ -823,7 +823,7 @@ function budgetForm(deal, data) {
       await api(`/api/deals/${deal.id}/supply/budget`, { method: 'PUT',
         body: { budget_amount: $('#bud-amount').value === '' ? null : Number($('#bud-amount').value) } });
       const items = readItemsEditor('bud', true);
-      if (items.length) await api(`/api/deals/${deal.id}/supply/budget-items`, { method: 'POST',
+      await api(`/api/deals/${deal.id}/supply/budget-items`, { method: 'POST',
         body: { items, replace: $('#bud-replace').checked } });
       S = await api('/api/state'); dealTab = 'supply'; dealCard(deal.id);
     } catch (e) { $('#bud-err').textContent = e.message; }
@@ -1025,7 +1025,7 @@ async function initSupply(deal) {
     ${data.overrun ? `<div class="overdue">Перерасход бюджета снабжения: ${money(data.overrun)}</div>` : ''}
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0">
       <button class="primary" id="supply-new-request">+ Заявка на материалы</button>
-      <button id="supply-budget-edit">Бюджет и смета</button>
+      ${data.can_edit_budget ? '<button id="supply-budget-edit">Бюджет и смета</button>' : '<span class="muted">Изменять бюджет может владелец сделки или администратор</span>'}
       <button id="supply-new-supplier">+ Поставщик</button>
     </div>
     ${data.budget_items.length ? `<div class="muted">Позиции сметы: ${data.budget_items.map(x =>
@@ -1035,7 +1035,7 @@ async function initSupply(deal) {
     <h3 class="sec">Заявки на материалы</h3>
     ${data.requests.map(r => supplyRequestHtml(deal, data, r)).join('') || '<div class="muted">Заявок пока нет</div>'}`;
   $('#supply-new-request').onclick = () => supplyRequestForm(deal, data);
-  $('#supply-budget-edit').onclick = () => budgetForm(deal, data);
+  if (data.can_edit_budget) $('#supply-budget-edit').onclick = () => budgetForm(deal, data);
   $('#supply-new-supplier').onclick = () => supplierForm({}, deal.id);
   box.querySelectorAll('[data-edit-request]').forEach(b => b.onclick = () =>
     supplyRequestForm(deal, data, data.requests.find(r => r.id === Number(b.dataset.editRequest))));
