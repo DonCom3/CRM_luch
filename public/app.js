@@ -641,16 +641,22 @@ async function dealCard(id) {
       ${d.contract_date ? '· заключён ' + d.contract_date : ''}${d.contract_end_date ? ' · окончание работ ' + d.contract_end_date : ''}
       · аванс ${money(d.advance)} · оплачено ${money(d.paid)}
       ${d.next_payment_date ? '· следующий платёж ' + d.next_payment_date : ''}</div>
-    <h3 class="sec">Планируемая прибыль объекта</h3>
+    <h3 class="sec">Прибыль объекта: план, прогноз и факт</h3>
     ${financials.ready ? '<div class="financial-summary">' +
       '<div>Договор: <b>' + money(financials.contract_amount) + '</b></div>' +
-      '<div>Оборудование и материалы (согласованное снабжение): ' + money(financials.equipment) + '</div>' +
+      '<div>Бюджет оборудования и материалов (ручная смета): ' + money(financials.budget_equipment) + '</div>' +
+      '<div>Текущая стоимость оборудования и материалов (снабжение): ' + money(financials.equipment) + '</div>' +
       '<div>Монтажные работы: ' + money(financials.installation) + '</div>' +
       '<div>Пусконаладочные работы: ' + money(financials.commissioning) + '</div>' +
       '<div>Согласованный кэш-аут: ' + money(financials.cash_out) + '</div>' +
       '<div>Прочие расходы: ' + money(financials.other) + '</div>' +
-      '<div>Всего расходов: <b>' + money(financials.total_expenses) + '</b></div>' +
-      '<div style="margin-top:6px;font-size:1.08em">Планируемая прибыль: <b class="' + (financials.planned_profit < 0 ? 'overdue' : '') + '">' + money(financials.planned_profit) + '</b> · рентабельность ' + Number(financials.margin_percent).toFixed(1) + '%</div></div>'
+      '<div style="margin-top:8px"><b>План по первоначальному бюджету:</b> расходы ' + money(financials.planned_total_expenses) +
+        ' · прибыль <b class="' + (financials.planned_profit < 0 ? 'overdue' : '') + '">' + money(financials.planned_profit) +
+        '</b> · рентабельность ' + Number(financials.planned_margin_percent).toFixed(1) + '%</div>' +
+      '<div style="margin-top:6px"><b>Прогноз по текущему снабжению:</b> расходы ' + money(financials.forecast_total_expenses) +
+        ' · прибыль <b class="' + (financials.forecast_profit < 0 ? 'overdue' : '') + '">' + money(financials.forecast_profit) +
+        '</b> · рентабельность ' + Number(financials.forecast_margin_percent).toFixed(1) + '%</div>' +
+      '<div class="muted" style="margin-top:8px">Фактическая прибыль пока не рассчитывается: в CRM нет отдельного учёта фактически оплаченных затрат. План и прогноз не являются фактом.</div></div>'
       : '<div class="muted">Расчёт пока недоступен. Заполните: ' + (financials.missing || ['сумму договора','дату заключения договора']).join(', ') + '.</div>'}
     ${financials.pending_cash_out > 0 ? '<div class="overdue">Ожидает согласования кэш-аут: ' + money(financials.pending_cash_out) + '. До решения администратора в расходах и прибыли не учитывается.</div>' : ''}
     ${can_chat ? '<button class="small" id="d-add-cost">+ Добавить расход</button>' : ''}
