@@ -1,17 +1,29 @@
-name: CRM tests
+name: CRM regression tests
+
 on:
   push:
     branches:
+      - main
       - fix/security-audit-2026-12-21
   pull_request:
     branches:
       - main
+
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
         with:
-          node-version: '22.5'
-      - run: npm test
+          node-version: 24
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Run regression suite
+        run: npm test
