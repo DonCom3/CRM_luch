@@ -1,4 +1,5 @@
 'use strict';
+const CSP_NONCE = document.querySelector('meta[name="csp-nonce"]')?.content || '';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money = n => (Number(n)||0).toLocaleString('ru-RU') + ' ₽';
@@ -2381,7 +2382,8 @@ async function renderHtmlViewer(body, viewUrl, search) {
   const r = await fetch(viewUrl);
   if (!r.ok) throw new Error('нет доступа');
   const html = await r.text();
-  const injected = `<script>(${kpSearchInjected.toString()})();<\/script>`;
+  const nonceAttr = CSP_NONCE ? ` nonce="${CSP_NONCE}"` : '';
+  const injected = `<script${nonceAttr}>(${kpSearchInjected.toString()})();<\/script>`;
   let withSearch = /<\/body>/i.test(html)
     ? html.replace(/<\/body>/i, injected + '</body>') : html + injected;
   if (!/<base[\s>]/i.test(withSearch))
