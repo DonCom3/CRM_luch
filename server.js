@@ -249,8 +249,13 @@ function dealRow(d) {
   /* Деньги: долг — только по заключённому договору и только после наступления срока.
      Воронка (amount) долгом не является. ТО — ежемесячная услуга со своей логикой. */
   const isTO = d.service === 'ТО';
-  const concluded = (d.contract_amount || 0) > 0 && ['contract','work','done'].includes(d.stage);
-  const unpaid = concluded ? Math.max(0, d.contract_amount - (d.paid || 0)) : 0;
+  /* Для старых договоров без contract_amount используем сумму сделки как договорную.
+     Аванс и последующие оплаты — две части уже полученных денег, обе уменьшают остаток. */
+  const contractAmount = (d.contract_amount || 0) > 0 ? d.contract_amount
+    : (['contract','work','done'].includes(d.stage) ? (d.amount || 0) : 0);
+  const concluded = contractAmount > 0 && ['contract','work','done'].includes(d.stage);
+  const received = (d.advance || 0) + (d.paid || 0);
+  const unpaid = concluded ? Math.max(0, contractAmount - received) : 0;
   const curMonth = today().slice(0,7);
   const [calendarYear, calendarMonth] = curMonth.split('-').map(Number);
   const prevMonth = new Date(Date.UTC(calendarYear, calendarMonth-2, 1)).toISOString().slice(0,7);
@@ -431,6 +436,9 @@ function validateDeal(b, existing = {}) {
   if (b.source !== undefined) d.source = SOURCES.includes(b.source) ? b.source : '';
   if (b.area !== undefined) d.area = b.area === '' || b.area === null ? null : num(b.area);
   for (const f of ['amount','contract_amount','advance','paid']) if (b[f] !== undefined) d[f] = num(b[f]);
+  /* Сумма договора по умолчанию равна сумме сделки при переходе к договору/работам. */
+  if (['contract','work','done'].includes(d.stage) && !(d.contract_amount > 0) && d.amount > 0)
+    d.contract_amount = d.amount;
   if (d.stage === 'refusal' && !d.refusal_reason) return { error: 'При стадии «Отказ» причина обязательна' };
   return { deal: d };
 }
