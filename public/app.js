@@ -453,7 +453,8 @@ async function dealCard(id) {
   const { deal: d, events, participants, can_chat, can_manage_participants } = await api('/api/deals/' + id);
   const NEXT_SVC = { 'Проектирование': ['Монтаж','монтаж','проектирования'], 'Монтаж': ['ТО','ТО','монтажа'] };
   const nextSvc = NEXT_SVC[d.service];
-  modal(`<div class="deal-tabs">${[['object','Объект'],['chat','Чат'],['docs','Документы'],['supply','Снабжение']]
+  modal(`<button class="deal-close" id="d-close" type="button" aria-label="Закрыть карточку">×</button>
+    <div class="deal-tabs">${[['object','Объект'],['chat','Чат'],['docs','Документы'],['supply','Снабжение']]
       .map(([k,l]) => `<button data-dealtab="${k}" class="${dealTab===k?'active':''}">${l}</button>`).join('')}</div>
     <div class="deal-layout" data-active="${dealTab}">
     <div class="deal-left">
@@ -548,6 +549,7 @@ async function dealCard(id) {
       : '<div class="muted" style="padding:14px">Вы не подключены к этому объекту. Попросите администратора или создателя сделки подключить вас кнопкой выше — тогда здесь появится чат команды по объекту.</div>'}
     </aside>
     </div>`, 'deal-modal');
+  $('#d-close').onclick = closeModal;
   document.querySelectorAll('[data-dealtab]').forEach(b => b.onclick = () => {
     dealTab = b.dataset.dealtab;
     document.querySelectorAll('[data-dealtab]').forEach(x => x.classList.toggle('active', x === b));
