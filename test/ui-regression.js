@@ -89,6 +89,12 @@ assert.match(app, /document\.querySelectorAll\('\[data-deal\]'\)\.forEach\(b=>b\
 const objectStart = app.indexOf('function viewFunnel() {');
 const objectEnd = app.indexOf('let modalCloseTimer', objectStart);
 const objectView = app.slice(objectStart, objectEnd);
+assert.match(objectView, /const objectStages = S\.meta\.object_stages/,
+  'исполнительная воронка строится только по договорным стадиям');
+assert.match(objectView, /Старые заявки до договора/,
+  'старые записи до договора не теряются, но отделены от новых объектов');
+assert.match(objectView, /data-legacy-deal/,
+  'старую заявку можно открыть из отдельного блока для просмотра');
 assert.doesNotMatch(objectView, /data-stage-quick|data-drop-stage|draggable=/,
   'в объектной воронке нет двух параллельных способов менять стадию');
 assert.doesNotMatch(app, /id="d-service"|data-c-service|data-c-edit=|data-c-del=|id="new-deal"/,
@@ -115,6 +121,10 @@ assert.match(server, /isInstallationService\(d\.service\) && canAccessDeal\(user
   'общий реестр снабжения содержит только монтажные объекты');
 assert.match(server, /isInstallationService\(d\.service\) && canSeeAttentionDeal\(user, d\)/,
   'сигналы снабжения формируются только по монтажным объектам');
+assert.match(styles, /Compact dark brand bar: consistent with the graphite CRM workspace/,
+  'шапка оформлена в едином графитовом стиле рабочего пространства');
+assert.match(styles, /header\.top \.logo-box\{[\s\S]{0,150}background:transparent;border:0/,
+  'логотип больше не помещён в отдельную светлую плитку');
 assert.match(styles, /Unified native header \(single source of truth\)/,
   'единая финальная сетка шапки переопределяет устаревшие стили');
 assert.match(styles, /header\.top \.top-actions:has\(#push-ui:empty\)/,
