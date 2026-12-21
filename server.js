@@ -1568,7 +1568,7 @@ async function api(req, res, url) {
   if (m && method === 'POST') {
     const deal = db.prepare('SELECT * FROM deals WHERE id=? AND deleted_at IS NULL').get(Number(m[1]));
     if (!deal) return send(res, 404, { error: 'Объект не найден' });
-    if (!canManageParticipants(user, deal)) return send(res, 403, { error: 'Добавлять расходы может администратор или создатель объекта' });
+    if (!canAccessDeal(user, deal)) return send(res, 403, { error: 'Нет доступа к расходам этого объекта' });
     const b = await readBody(req);
     const category = str(b.category, 30);
     if (!['installation','commissioning','cash_out','other'].includes(category))
@@ -1616,7 +1616,8 @@ async function api(req, res, url) {
     const item = db.prepare('SELECT * FROM deal_cost_items WHERE id=? AND deleted_at IS NULL').get(Number(m[1]));
     if (!item) return send(res, 404, { error: 'Расход не найден' });
     const deal = db.prepare('SELECT * FROM deals WHERE id=? AND deleted_at IS NULL').get(item.deal_id);
-    if (!deal || !canManageParticipants(user, deal)) return send(res, 403, { error: 'Удалить расход может администратор или создатель объекта' });
+    if (!deal || !canAccessDeal(user, deal)) return send(res, 403, { error: 'Нет доступа к расходам этого объекта' });
+    if (user.role !== 'admin' && item.created_by !== user.login) return send(res, 403, { error: 'Удалить свой расход может его автор или администратор' });
     if (item.status === 'approved' && item.category === 'cash_out' && user.role !== 'admin')
       return send(res, 403, { error: 'Согласованный кэш-аут может удалить только администратор' });
     db.prepare('UPDATE deal_cost_items SET deleted_at=?,updated_at=? WHERE id=?').run(now(), now(), item.id);
