@@ -44,7 +44,7 @@ async function login(who, loginName, initialPw) {
     await login('mgr', 'Vilkov123', env.INITIAL_PASSWORD_VILKOV123);
     await login('outsider', 'Lyutyy123', env.INITIAL_PASSWORD_LYUTYY123);
 
-    let r = await req('admin', '/api/clients', { method: 'POST',
+    let r = await req('mgr', '/api/clients', { method: 'POST',
       body: { name: 'ООО ГТЛС Тест', phone: '+7 900 000-00-00' } });
     const clientId = r.data.id;
     r = await req('mgr', '/api/deals', { method: 'POST', body: { title: 'Мезонин тест',
