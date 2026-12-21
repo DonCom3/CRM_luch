@@ -1420,7 +1420,7 @@ if(sections.length)setStatus('info','Восстановлен черновик �
   const dealId = Number(q.get('deal') || 0);
   if (!dealId) return;
   const client = q.get('client') || '', object = q.get('object') || '', address = q.get('address') || '';
-  // Предзаполнение из сделки: клиент и объект, контакт уже по умолчанию Владимир.
+  // Предзаполнение из сделки: только клиент и объект; контакт заполняет ответственный менеджер.
   // Смету не подставляем из черновика/примера — пользователь загрузит свою.
   sections = [];
   if (client) { S.client = client; S.clientAddress = ''; S.clientHead = ''; }
