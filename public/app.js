@@ -1161,7 +1161,12 @@ async function initSupply(deal) {
   });
 }
 async function viewSupply(force = false) {
-  if (force || !supplyDataCache) supplyDataCache = await api('/api/supply');
+  if (tab !== 'supply') return;
+  if (force || !supplyDataCache) {
+    const fresh = await api('/api/supply');
+    if (tab !== 'supply') return;
+    supplyDataCache = fresh;
+  }
   const data = supplyDataCache;
   const q = supplyQuery.toLowerCase();
   const list = data.requests.filter(r => (!supplyFilter || r.status === supplyFilter) &&
