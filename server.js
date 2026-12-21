@@ -1559,7 +1559,7 @@ async function api(req, res, url) {
 
   /* плановая экономика объекта: снабжение считается из согласованных счетов,
      монтаж/ПНР/прочее — из статей затрат, кэш-аут требует admin approval. */
-  m = p.match(/^\\/api\\/deals\\/(\\d+)\\/financials$/);
+  m = p.match(/^\/api\/deals\/(\d+)\/financials$/);
   if (m && method === 'POST') {
     const deal = db.prepare('SELECT * FROM deals WHERE id=? AND deleted_at IS NULL').get(Number(m[1]));
     if (!deal) return send(res, 404, { error: 'Объект не найден' });
@@ -1583,7 +1583,7 @@ async function api(req, res, url) {
       { title: deal.title, body: `Кэш-аут ${amount.toLocaleString('ru-RU')} ₽ ожидает согласования · ${user.login}`, url: `/?deal=${deal.id}`, tag: `cashout-${result.lastInsertRowid}` });
     return send(res, 201, { financials: dealFinancials(deal), id: Number(result.lastInsertRowid) });
   }
-  m = p.match(/^\\/api\\/deal-costs\\/(\\d+)\\/action$/);
+  m = p.match(/^\/api\/deal-costs\/(\d+)\/action$/);
   if (m && method === 'POST') {
     if (user.role !== 'admin') return send(res, 403, { error: 'Согласовать кэш-аут может только администратор' });
     const item = db.prepare('SELECT * FROM deal_cost_items WHERE id=? AND deleted_at IS NULL').get(Number(m[1]));
@@ -1601,7 +1601,7 @@ async function api(req, res, url) {
       .run(deal.id, 'comment', `Кэш-аут «${item.name}» на ${item.planned_amount.toLocaleString('ru-RU')} ₽ ${status === 'approved' ? 'согласован' : 'отклонён'} администратором.`, user.login, now());
     return send(res, 200, { ok: true, financials: dealFinancials(deal) });
   }
-  m = p.match(/^\\/api\\/deal-costs\\/(\\d+)$/);
+  m = p.match(/^\/api\/deal-costs\/(\d+)$/);
   if (m && method === 'DELETE') {
     const item = db.prepare('SELECT * FROM deal_cost_items WHERE id=? AND deleted_at IS NULL').get(Number(m[1]));
     if (!item) return send(res, 404, { error: 'Расход не найден' });
