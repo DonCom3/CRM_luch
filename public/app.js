@@ -204,14 +204,25 @@ function render() {
     + '|' + supplyAlerts.map(x => x.text).join(',');
   const tabChanged = renderedTab !== null && renderedTab !== tab;
   $('#app').innerHTML = `<div class="wrap">
-    <header class="top glass">
-      <div class="logo-box"><img src="${LOGO}" alt="Луч Строй Групп"></div>
-      <div><h1>CRM · ЛучСтрой Групп</h1><div class="sub">Пожарная безопасность · Москва</div></div>
-      <div class="spacer"></div>
-      <span class="user-chip" id="profile-btn" role="button" tabindex="0" title="Изменить контактные данные для КП"><span class="avatar">${esc(me.login.slice(0,2).toUpperCase())}</span>${esc(me.login)} · ${me.role === 'admin' ? 'администратор' : 'менеджер'}</span>
-      ${animSwitchHtml()}
-      <span id="push-ui"></span>
-      <button class="small" id="logout">Выйти</button>
+    <header class="top glass" aria-label="Панель пользователя и уведомлений">
+      <div class="brand-lockup">
+        <div class="logo-box"><img src="${LOGO}" alt="Логотип ЛучСтрой Групп"></div>
+        <div class="brand-copy">
+          <h1>CRM · ЛучСтрой Групп</h1>
+          <div class="sub">Пожарная безопасность · Москва</div>
+        </div>
+      </div>
+      <div class="top-meta">
+        <span class="user-chip" id="profile-btn" role="button" tabindex="0" title="Изменить контактные данные для КП">
+          <span class="avatar">${esc(me.login.slice(0,2).toUpperCase())}</span>
+          <span class="user-details"><b>${esc(me.login)}</b><small>${me.role === 'admin' ? 'Администратор' : 'Менеджер'}</small></span>
+        </span>
+      </div>
+      <div class="top-actions">
+        ${animSwitchHtml()}
+        <span id="push-ui" class="push-ui" aria-live="polite"></span>
+        <button class="small logout-btn" id="logout">Выйти</button>
+      </div>
     </header>
 ${tab === 'funnel' ? `<div class="stats">
       <div class="stat glass"><div class="v" data-anim-key="stat-active" data-anim-num="${active.length}">${active.length}</div><div class="l">объектов в работе</div></div>
