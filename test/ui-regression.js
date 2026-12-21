@@ -129,6 +129,7 @@ const animatedNumber = {
 };
 const switchInput = { checked: true, attrs: {}, setAttribute(k,v) { this.attrs[k] = v; } };
 const animSandbox = {
+  ANIM_KEY: 'luch-anim-mode', animMode: 'on',
   money: n => `money:${n}`,
   localStorage: { setItem(_key,value) { storedMode = value; } },
   document: {
