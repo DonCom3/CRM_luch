@@ -39,6 +39,8 @@ assert.equal(lost.lead.stage, 'lost');
 
 assert.match(server, /CREATE TABLE IF NOT EXISTS leads\([\s\S]{0,800}converted_deal_id INTEGER REFERENCES deals\(id\)/,
   'воронка продаж хранится отдельно от исполнения объектов');
+assert.match(server, /\/api\/leads\\\/(\\d+)\\\/events/);
+assert.match(server, /Опишите результат контакта/);
 assert.match(server, /CREATE TABLE IF NOT EXISTS lead_events/,
   'переходы по этапам продаж сохраняют историю');
 assert.match(server, /const leads = user\.role === 'admin' \? allLeads : allLeads\.filter\(l => l\.created_by === user\.login\)/,
