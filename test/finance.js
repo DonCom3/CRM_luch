@@ -103,7 +103,23 @@ assert.equal(result.other, 5000);
 assert.equal(result.pending_cash_out, 10000);
 assert.equal(result.total_expenses, 425000);
 assert.equal(result.planned_profit, 575000);
+assert.equal(result.forecast_profit, 575000);
 assert.ok(Math.abs(result.margin_percent - 57.5) < 1e-9);
+assert.ok(Math.abs(result.planned_margin_percent - 57.5) < 1e-9);
+
+
+const planVsForecast = calc({
+  contractAmount: 1150000, contractDate: '2026-12-01', stage: 'work',
+  budgetCost: 811971.83, supplyCost: 620000, costItems: []
+});
+assert.equal(planVsForecast.planned_profit, 338028.17,
+  'плановая прибыль рассчитывается от ручного бюджета объекта');
+assert.equal(planVsForecast.forecast_profit, 530000,
+  'прогнозная прибыль рассчитывается от текущей стоимости снабжения');
+assert.ok(Math.abs(planVsForecast.planned_margin_percent - 29.3937547826) < 1e-8);
+assert.ok(Math.abs(planVsForecast.forecast_margin_percent - 46.0869565217) < 1e-8);
+assert.equal(planVsForecast.planned_total_expenses, 811971.83);
+assert.equal(planVsForecast.forecast_total_expenses, 620000);
 
 const incomplete = calc({ contractAmount: 1000000, contractDate: '', stage: 'work', supplyCost: 0, costItems: [] });
 assert.equal(incomplete.ready, false);
