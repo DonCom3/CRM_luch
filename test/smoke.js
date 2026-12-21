@@ -55,6 +55,16 @@ function assert(cond, msg) { if (!cond) throw new Error('FAIL: ' + msg); console
     assert(r.status === 400, 'короткий пароль отклонён');
     r = await req('/api/change-password', { method: 'POST', body: { current: env.INITIAL_PASSWORD_KVV123, next: newPw } });
     assert(r.status === 200, 'пароль сменён');
+    r = await req('/api/me', { method: 'PUT', body: {
+      full_name: 'Иван Ответственный', phone: '+7 (495) 123-45-67', email: 'manager@luchsg.ru' } });
+    assert(r.status === 200 && r.data.full_name === 'Иван Ответственный'
+      && r.data.phone === '+7 (495) 123-45-67' && r.data.email === 'manager@luchsg.ru',
+      'профиль сохраняет контактные данные ответственного для КП');
+    r = await req('/api/me');
+    assert(r.status === 200 && r.data.full_name === 'Иван Ответственный',
+      'контактные данные профиля доступны после повторного чтения');
+    r = await req('/api/me', { method: 'PUT', body: { email: 'invalid' } });
+    assert(r.status === 400, 'некорректный email профиля отклонён');
     r = await req('/api/clients', { method: 'POST', body: { name: 'ООО Тест', contact: 'Иван', phone: '+7 900 000-00-00' } });
     assert(r.status === 201, 'клиент создан'); const clientId = r.data.id;
     r = await req('/api/clients', { method: 'POST', body: { name: 'Плохой телефон', phone: '12345' } });
