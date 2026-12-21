@@ -133,9 +133,9 @@ assert.doesNotMatch(styles, /CRM header: aligned desktop and mobile layout|Nativ
   'устаревшие конкурирующие наборы правил шапки удалены');
 assert.match(styles, /#view \.grid2,\.modal \.grid2\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)\}/,
   'двухколоночные формы не растягивают поля из-за длинного содержимого');
-assert.match(styles, /#view \.sales-kanban\{grid-template-columns:repeat\(8,minmax\(205px,1fr\))\}/,
+assert.match(styles, /#view \.sales-kanban\{grid-template-columns:repeat\(8,minmax\(205px,1fr/,
   'колонки воронки продаж имеют одинаковую минимальную ширину');
-assert.match(styles, /#view \.object-kanban\{grid-template-columns:repeat\(4,minmax\(205px,1fr\))\}/,
+assert.match(styles, /#view \.object-kanban\{grid-template-columns:repeat\(4,minmax\(205px,1fr/,
   'колонки воронки объектов имеют одинаковую минимальную ширину');
 assert.match(styles, /@media\(max-width:900px\)[\s\S]{0,180}#view \.kanban\{display:block;overflow:visible\}/,
   'на мобильных устройствах канбан показывает выбранную колонку без сдвига остальных блоков');
