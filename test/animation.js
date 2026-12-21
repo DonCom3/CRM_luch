@@ -69,7 +69,7 @@ const reduced = {
   money:value=>String(Math.round(value)),
   performance:{now:()=>0},requestAnimationFrame:()=>1,setTimeout:()=>1
 };
-vm.runInNewContext(source+'\\nglobalThis.bindSwitch=bindAnimSwitch;',reduced);
+vm.runInNewContext(source+'\nglobalThis.bindSwitch=bindAnimSwitch;',reduced);
 assert.equal(reducedRoot.dataset.anim,'off','системная настройка reduced motion задаёт безопасный режим по умолчанию');
 reduced.bindSwitch();reducedInput.checked=true;reducedInput.onchange();
 assert.equal(reducedRoot.dataset.anim,'on','пользователь может явно включить анимацию поверх системной настройки');
