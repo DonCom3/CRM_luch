@@ -68,7 +68,7 @@ function assert(cond, msg) { if (!cond) throw new Error('FAIL: ' + msg); console
       next_step: 'Позвонить', next_step_date: '2999-01-01', stage: 'work', contract_amount: 150000, paid: 50000,
       contract_date: '2020-01-01', contract_end_date: '2020-02-01' } });
     assert(r.status === 201, 'объект создан'); const dealId = r.data.id;
-    r = await req('/api/clients', { method: 'POST', body: { name: 'Клиент участник теста', phone: '+70000000000' } });
+    r = await req('/api/clients', { method: 'POST', body: { name: 'Клиент участник теста', phone: '+7 900 000-00-01' } });
     assert(r.status === 201, 'создан клиент для теста участника'); const collabClientId = r.data.id;
     r = await req('/api/deals', { method: 'POST', body: { title: 'Сделка с участником',
       client_id: collabClientId, service: 'Монтаж', amount: 50000, stage: 'work' } });
