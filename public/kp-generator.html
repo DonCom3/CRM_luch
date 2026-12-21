@@ -1425,6 +1425,12 @@ if(sections.length)setStatus('info','Восстановлен черновик �
   if (object) S.object = object + (address ? ' — ' + address : '');
   S.contactName = ''; S.email = ''; S.phone = '';
   renderFields(); syncPresetSelect(); refresh();
+  fetch('/api/me', { credentials: 'same-origin' }).then(r => r.ok ? r.json() : null).then(profile => {
+    if (!profile || !dealId) return;
+    S.contactName = profile.full_name || profile.login || '';
+    S.email = profile.email || ''; S.phone = profile.phone || '';
+    renderFields(); refresh();
+  }).catch(() => {});
   setStatus('info', 'КП для сделки из CRM' + (client ? ': ' + client : '') +
     '. Загрузите смету Excel или Word слева, проверьте КП и нажмите «Прикрепить КП к сделке и вернуться».');
 
