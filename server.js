@@ -603,6 +603,12 @@ async function api(req, res, url) {
     const v = validateDeal(b, { stage: 'new' });
     if (v.error) return send(res, 400, { error: v.error });
     const d = v.deal;
+    if (d.client_id) {
+      const client = db.prepare('SELECT * FROM clients WHERE id=? AND deleted_at IS NULL').get(d.client_id);
+      if (!client) return send(res, 400, { error: 'Клиент не найден' });
+      if (!canManageClient(user, client))
+        return send(res, 403, { error: 'Нет доступа к выбранному клиенту' });
+    }
     const r = db.prepare(`INSERT INTO deals(title,client_id,stage,service,address,area,amount,contract_amount,
       advance,paid,next_payment_date,source,refusal_reason,prescription_deadline,prescription_note,
       next_step,next_step_date,contract_date,contract_end_date,created_by,updated_by,created_at,updated_at)
@@ -642,6 +648,12 @@ async function api(req, res, url) {
     const v = validateDeal(b, cur);
     if (v.error) return send(res, 400, { error: v.error });
     const d = v.deal;
+    if (d.client_id && d.client_id !== cur.client_id) {
+      const client = db.prepare('SELECT * FROM clients WHERE id=? AND deleted_at IS NULL').get(d.client_id);
+      if (!client) return send(res, 400, { error: 'Клиент не найден' });
+      if (!canManageClient(user, client))
+        return send(res, 403, { error: 'Нет доступа к выбранному клиенту' });
+    }
     db.prepare(`UPDATE deals SET title=?,client_id=?,stage=?,service=?,address=?,area=?,amount=?,
       contract_amount=?,advance=?,paid=?,next_payment_date=?,source=?,refusal_reason=?,
       prescription_deadline=?,prescription_note=?,next_step=?,next_step_date=?,contract_date=?,contract_end_date=?,updated_by=?,updated_at=? WHERE id=?`)
@@ -1389,9 +1401,22 @@ async function api(req, res, url) {
   if (p === '/api/tasks' && method === 'POST') {
     const b = await readBody(req); const title = str(b.title, 300);
     if (!title) return send(res, 400, { error: 'Нужно название задачи' });
+    const clientId = b.client_id ? Number(b.client_id) : null;
+    const dealId = b.deal_id ? Number(b.deal_id) : null;
+    if (clientId) {
+      const client = db.prepare('SELECT * FROM clients WHERE id=? AND deleted_at IS NULL').get(clientId);
+      if (!client) return send(res, 400, { error: 'Клиент не найден' });
+      if (!canManageClient(user, client)) return send(res, 403, { error: 'Нет доступа к выбранному клиенту' });
+    }
+    if (dealId) {
+      const deal = db.prepare('SELECT * FROM deals WHERE id=? AND deleted_at IS NULL').get(dealId);
+      if (!deal) return send(res, 400, { error: 'Объект не найден' });
+      if (!canAccessDeal(user, deal)) return send(res, 403, { error: 'Нет доступа к выбранному объекту' });
+      if (clientId && deal.client_id && deal.client_id !== clientId)
+        return send(res, 400, { error: 'Клиент задачи не совпадает с клиентом объекта' });
+    }
     const r = db.prepare(`INSERT INTO tasks(title,client_id,deal_id,due_date,created_by,updated_by,created_at,updated_at)
-      VALUES(?,?,?,?,?,?,?,?)`).run(title, b.client_id ? Number(b.client_id) : null,
-      b.deal_id ? Number(b.deal_id) : null, str(b.due_date, 32), user.login, user.login, now(), now());
+      VALUES(?,?,?,?,?,?,?,?)`).run(title, clientId, dealId, str(b.due_date, 32), user.login, user.login, now(), now());
     audit(user.login, 'create', 'task', Number(r.lastInsertRowid), `Создана задача «${title}»`);
     return send(res, 201, { id: Number(r.lastInsertRowid) });
   }
@@ -1400,6 +1425,8 @@ async function api(req, res, url) {
     const id = Number(m[1]);
     const cur = db.prepare('SELECT * FROM tasks WHERE id=? AND deleted_at IS NULL').get(id);
     if (!cur) return send(res, 404, { error: 'Задача не найдена' });
+    if (user.role !== 'admin' && cur.created_by !== user.login)
+      return send(res, 403, { error: 'Задачу может изменять только её автор или администратор' });
     if (method === 'DELETE') {
       db.prepare('UPDATE tasks SET deleted_at=?, updated_by=? WHERE id=?').run(now(), user.login, id);
       audit(user.login, 'delete', 'task', id, `Удалена задача «${cur.title}» (мягкое удаление)`);
