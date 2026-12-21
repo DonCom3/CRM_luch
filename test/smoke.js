@@ -32,8 +32,14 @@ function assert(cond, msg) { if (!cond) throw new Error('FAIL: ' + msg); console
       await new Promise(r => setTimeout(r, 200));
     }
     const publicHtml = await fetch(base + '/', { redirect: 'manual' });
-    assert(publicHtml.status === 200 && publicHtml.headers.get('content-security-policy')
-      && publicHtml.headers.get('x-frame-options') === 'DENY', 'главная HTML-страница отдаёт CSP и защитные заголовки');
+    const mainCsp = publicHtml.headers.get('content-security-policy') || '';
+    const mainHtml = await publicHtml.text();
+    const cspNonce = (mainCsp.match(/'nonce-([^']+)'/) || [])[1];
+    assert(publicHtml.status === 200 && mainCsp.includes('frame-ancestors \'none\'')
+      && !mainCsp.includes('unsafe-inline') && publicHtml.headers.get('x-frame-options') === 'DENY',
+      'главная HTML-страница отдаёт строгий CSP и защитные заголовки');
+    assert(cspNonce && mainHtml.includes(`name="csp-nonce" content="${cspNonce}"`),
+      'nonce CSP совпадает с nonce в HTML для изолированного предпросмотра');
     const publicKp = await fetch(base + '/kp-generator.html', { redirect: 'manual' });
     assert(publicKp.status === 302 && publicKp.headers.get('location') === '/',
       'генератор КП перенаправляет на вход без сессии');
