@@ -1598,7 +1598,7 @@ const server = http.createServer(async (req, res) => {
       'Referrer-Policy': 'same-origin', 'Cache-Control': 'no-cache' };
     if (ext === '.html') headers['Content-Security-Policy'] = isKp
       ? "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; script-src 'self' 'unsafe-inline' https://cdn.sheetjs.com; connect-src 'self'; font-src 'self' data: https://fonts.gstatic.com https:; frame-src 'self' blob:; worker-src 'self' blob: https://cdnjs.cloudflare.com"
-      : "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' https://cdnjs.cloudflare.com https://cdn.sheetjs.com; connect-src 'self'; font-src 'self' data:; frame-src 'self' blob:; worker-src 'self' blob: https://cdnjs.cloudflare.com";
+      : "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' https://cdn.sheetjs.com; connect-src 'self'; font-src 'self' data:; frame-src 'self' blob:; worker-src 'self' blob:";
     if (COOKIE_SECURE) headers['Strict-Transport-Security'] = 'max-age=31536000; includeSubDomains';
     res.writeHead(200, headers);
     fs.createReadStream(full).pipe(res);
