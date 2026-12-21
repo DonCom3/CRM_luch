@@ -925,13 +925,6 @@ async function api(req, res, url) {
     const d = v.deal;
     if (['contract','work','done'].includes(d.stage) && !(d.contract_amount > 0) && d.amount > 0)
       d.contract_amount = d.amount;
-    if (cur.stage !== 'done' && d.stage === 'done') {
-      const openTasks = db.prepare('SELECT COUNT(*) AS n FROM tasks WHERE deal_id=? AND deleted_at IS NULL AND done=0').get(id).n;
-      if (openTasks > 0)
-        return send(res, 409, { error: `Нельзя закрыть объект: осталось незавершённых задач — ${openTasks}` });
-      if (!(Number(d.contract_amount || d.amount) > 0))
-        return send(res, 400, { error: 'Перед закрытием объекта укажите сумму договора' });
-    }
     if (d.client_id) {
       const client = db.prepare('SELECT * FROM clients WHERE id=? AND deleted_at IS NULL').get(d.client_id);
       if (!client) return send(res, 400, { error: 'Клиент не найден' });
@@ -979,6 +972,15 @@ async function api(req, res, url) {
     const d = v.deal;
     if (['contract','work','done'].includes(d.stage) && !(d.contract_amount > 0) && d.amount > 0)
       d.contract_amount = d.amount;
+    if (cur.stage === 'done' && d.stage !== 'done')
+      return send(res, 409, { error: 'Закрытый объект нельзя повторно открыть: фактическая прибыль уже зафиксирована' });
+    if (cur.stage !== 'done' && d.stage === 'done') {
+      const openTasks = db.prepare('SELECT COUNT(*) AS n FROM tasks WHERE deal_id=? AND deleted_at IS NULL AND done=0').get(id).n;
+      if (openTasks > 0)
+        return send(res, 409, { error: `Нельзя закрыть объект: осталось незавершённых задач — ${openTasks}` });
+      if (!(Number(d.contract_amount || d.amount) > 0))
+        return send(res, 400, { error: 'Перед закрытием объекта укажите сумму договора' });
+    }
     if (d.client_id && d.client_id !== cur.client_id) {
       const client = db.prepare('SELECT * FROM clients WHERE id=? AND deleted_at IS NULL').get(d.client_id);
       if (!client) return send(res, 400, { error: 'Клиент не найден' });
@@ -1719,7 +1721,7 @@ async function api(req, res, url) {
       return done('оплачена', to, `Заявка №${reqRow.id} оплачена`);
     }
     if (action === 'mark_delivery') {
-      if (!['paid','to_pay'].includes(reqRow.status)) return send(res, 400, { error: 'Доставка — после оплаты счёта' });
+      if (reqRow.status !== 'paid') return send(res, 400, { error: 'Доставка — только после фактической оплаты счёта' });
       setStatus('delivery', ', delivery_date=COALESCE(NULLIF(delivery_date,\'\'), ?)', [str(b.delivery_date, 32) || today()]);
       return done('доставка на объект', null, '');
     }
