@@ -489,7 +489,7 @@ function dealForm(d = {}) {
   </div><div class="err" id="f-err"></div>
   <div style="display:flex;gap:10px;flex-wrap:wrap">
     <button class="primary" id="f-save">Сохранить</button>
-    ${d.id ? '<button class="danger" id="f-del">Удалить объект</button>' : ''}
+    ${d.id && (me.role === 'admin' || d.created_by === me.login) ? '<button class="danger" id="f-del">Удалить объект</button>' : ''}
     <button id="f-cancel">Отмена</button></div>`);
   $('#f-cancel').onclick = closeModal;
   $('#f-stage').onchange = () => {
@@ -518,7 +518,7 @@ function dealForm(d = {}) {
       closeModal(); await load();
     } catch (e) { $('#f-err').textContent = e.message; }
   };
-  if (d.id) $('#f-del').onclick = async () => {
+  if (d.id && (me.role === 'admin' || d.created_by === me.login)) $('#f-del').onclick = async () => {
     if (!confirm('Удалить объект? Запись останется в журнале аудита.')) return;
     await api('/api/deals/' + d.id, { method:'DELETE' }); closeModal(); await load();
   };
@@ -537,12 +537,11 @@ async function dealCard(id) {
     <div class="muted">${esc(clientName(d.client_id))} · ${STAGE_LABELS[d.stage]} · источник: ${esc(d.source || '—')}</div>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px">
       <span class="muted">Услуга:</span>
-      <select id="d-service" style="width:auto" title="Услугу можно изменить в любой момент">
+      ${can_manage_participants ? `<select id="d-service" style="width:auto" title="Услугу можно изменить в любой момент">
         ${d.service ? '' : '<option value="" selected>— не указана, выберите —</option>'}
         ${S.meta.services.map(sv => `<option ${sv===d.service?'selected':''}>${esc(sv)}</option>`).join('')}
-      </select>
-      ${d.service ? '' : '<span class="badge red">услуга не указана</span>'}
-      <span class="muted">меняется в любой момент, смена запишется в историю</span></div>
+      </select><span class="muted">можно изменить в любой момент</span>` : `<b>${esc(d.service || 'не указана')}</b>`}
+      ${!d.service ? '<span class="badge red">услуга не указана</span>' : ''}</div>
     <div class="muted">${esc(d.address)}${d.area ? ' · ' + d.area + ' м²' : ''}</div>
     <h3 class="sec">Следующий шаг</h3>
     <div>${d.next_step ? esc(d.next_step) + (d.next_step_date ? ' · до ' + d.next_step_date : '') : '<span class="overdue">не задан</span>'}</div>
@@ -561,14 +560,14 @@ async function dealCard(id) {
     ${d.deadline_alert==='no_date' ? '<div class="overdue">Договор заключён, но дата окончания работ не указана — CRM не сможет предупредить о сроке и долге.</div>' : ''}
     ${d.is_to ? `<h3 class="sec">ТО в этом месяце</h3>
       <div>${d.to_pending ? `<span class="overdue"><b>Не выполнено.</b> Нужно выполнить до ${d.to_month_end} (последний день месяца).</span>
-        <button class="primary small" id="d-to-done">Отметить ТО выполнено</button>`
+        ${can_manage_participants ? '<button class="primary small" id="d-to-done">Отметить ТО выполнено</button>' : ''}`
         : 'Выполнено за текущий месяц ✓'}</div>` : ''}
     <h3 class="sec">Предписание МЧС</h3>
     <div>${d.prescription_deadline ? 'Срок: ' + d.prescription_deadline + (d.prescription_note ? ' · ' + esc(d.prescription_note) : '') : 'Нет предписания'}</div>
     ${d.stage === 'refusal' ? `<h3 class="sec">Причина отказа</h3><div>${esc(d.refusal_reason)}</div>` : ''}
     <h3 class="sec">Коммерческое предложение</h3>
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-      <button class="primary" id="d-kp">Сделать КП из сметы</button>
+      ${can_manage_participants ? '<button class="primary" id="d-kp">Сделать КП из сметы</button>' : ''}
       <span class="muted">Загрузите расчёт Excel или Word — КП соберётся в согласованном дизайне и прикрепится к сделке, сумма обновится.</span></div>
 </section>
     <section data-pane="supply"><div id="supply-pane"><h3 class="sec">Снабжение</h3><div class="muted">Загружаю снабжение…</div></div></section>
@@ -601,9 +600,9 @@ async function dealCard(id) {
       <button class="small danger" data-ev-del="${ev.id}">удалить</button></div></div>`).join('') || '<div class="muted">Записей пока нет</div>'}</div>
     <div class="muted" style="margin-top:12px">Создал: ${esc(d.created_by)} · изменил: ${esc(d.updated_by)} · ${new Date(d.updated_at).toLocaleString('ru-RU')}</div>
     <div style="display:flex;gap:10px;margin-top:14px;flex-wrap:wrap">
-      <button class="primary" id="d-edit">Редактировать</button>
-      ${nextSvc ? `<button class="primary" id="d-next">Предложить ${nextSvc[1]} → новая сделка</button>` : ''}
-      <button id="d-close">Закрыть</button></div></section>
+      ${can_manage_participants ? '<button class="primary" id="d-edit">Редактировать</button>' : ''}
+      ${can_manage_participants && nextSvc ? `<button class="primary" id="d-next">Предложить ${nextSvc[1]} → новая сделка</button>` : ''}
+      </div></section>
     </div>
     <aside class="deal-chat" data-pane="chat">
       <div class="chat-head">
@@ -640,21 +639,22 @@ async function dealCard(id) {
   });
   initChat(id, d, participants || [], can_chat, can_manage_participants);
   initSupply(d);
-  $('#d-kp').onclick = () => {
+  if (can_manage_participants) $('#d-kp').onclick = () => {
     const q = new URLSearchParams({ deal: d.id, client: clientName(d.client_id) || '',
       object: d.title || '', address: d.address || '' });
     location.href = '/kp-generator.html?' + q.toString();
   };
   $('#d-close').onclick = closeModal;
-  $('#d-edit').onclick = () => dealForm(d);
-  $('#d-service').onchange = async e => {
+  if (can_manage_participants) $('#d-edit').onclick = () => dealForm(d);
+  const serviceSelect = $('#d-service');
+  if (serviceSelect) serviceSelect.onchange = async e => {
     if (!e.target.value) return;
     try {
       await api('/api/deals/' + id, { method:'PUT', body:{ service: e.target.value } });
       S = await api('/api/state'); dealCard(id);
     } catch (err) { alert(err.message); dealCard(id); }
   };
-  const nextBtn = $('#d-next');
+  const nextBtn = can_manage_participants ? $('#d-next') : null;
   if (nextBtn) nextBtn.onclick = async () => {
     if (!confirm(`Создать отдельную сделку на ${nextSvc[1]} по этому объекту? Клиент, адрес и площадь подтянутся, останется указать сумму и предложить клиенту.`)) return;
     const dt = addDateDays(localDateKey(), 7);
@@ -664,7 +664,7 @@ async function dealCard(id) {
       closeModal(); tab = 'funnel'; await load();
     } catch (e) { alert(e.message); }
   };
-  const toDoneBtn = $('#d-to-done');
+  const toDoneBtn = can_manage_participants ? $('#d-to-done') : null;
   if (toDoneBtn) toDoneBtn.onclick = async () => {
     await api(`/api/deals/${id}/to-done`, { method:'POST' });
     S = await api('/api/state'); dealCard(id);
