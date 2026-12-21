@@ -214,7 +214,7 @@ function urlB64ToUint8(b64) {
   const raw = atob((b64 + pad).replace(/-/g, '+').replace(/_/g, '/'));
   return Uint8Array.from([...raw].map(c => c.charCodeAt(0)));
 }
-let pushReg = null;
+let pushReg = null, pushRegPromise = null, pushSyncedEndpoint = null;
 async function initPushUI() {
   const box = $('#push-ui');
   if (!box) return;
@@ -225,10 +225,15 @@ async function initPushUI() {
       : 'Этот браузер не поддерживает пуш-уведомления. Откройте CRM в Chrome, Edge, Firefox или Safari на компьютере/Android.');
     return;
   }
-  try {
-    pushReg = await navigator.serviceWorker.register('/sw.js');
-    await navigator.serviceWorker.ready;
-  } catch { box.innerHTML = ''; return; }
+  if (!pushRegPromise) {
+    pushRegPromise = (async () => {
+      pushReg = await navigator.serviceWorker.register('/sw.js');
+      await navigator.serviceWorker.ready;
+      return pushReg;
+    })();
+  }
+  try { await pushRegPromise; }
+  catch { pushRegPromise = null; pushReg = null; box.innerHTML = ''; return; }
   const renderBtn = async () => {
     /* шапка перерисовывается при каждой смене вкладки: если этот box уже
        заменён новым render(), не пишем в оторванный от DOM элемент */
@@ -241,8 +246,12 @@ async function initPushUI() {
       return;
     }
     if (sub) {
-      /* подписка есть в браузере — синхронизируем с сервером (вдруг база новая) */
-      api('/api/push/subscribe', { method: 'POST', body: { subscription: sub.toJSON() } }).catch(() => {});
+      /* Сервер синхронизируется один раз на каждую локальную подписку. */
+      if (pushSyncedEndpoint !== sub.endpoint) {
+        pushSyncedEndpoint = sub.endpoint;
+        api('/api/push/subscribe', { method: 'POST', body: { subscription: sub.toJSON() } })
+          .catch(() => { if (pushSyncedEndpoint === sub.endpoint) pushSyncedEndpoint = null; });
+      }
       box.innerHTML = `<button class="small" id="push-btn" title="Нажмите, чтобы отключить на этом устройстве">🔔 Уведомления включены</button>
         <button class="small" id="push-test" title="Отправить тестовое уведомление себе">Тест</button>`;
       $('#push-test').onclick = async () => {
@@ -257,6 +266,7 @@ async function initPushUI() {
         try {
           await api('/api/push/unsubscribe', { method: 'POST', body: { endpoint: sub.endpoint } });
           await sub.unsubscribe();
+          pushSyncedEndpoint = null;
         } catch (e) { alert(e.message); }
         renderBtn();
       };
@@ -270,6 +280,7 @@ async function initPushUI() {
           const newSub = await pushReg.pushManager.subscribe(
             { userVisibleOnly: true, applicationServerKey: urlB64ToUint8(public_key) });
           await api('/api/push/subscribe', { method: 'POST', body: { subscription: newSub.toJSON() } });
+          pushSyncedEndpoint = newSub.endpoint;
           renderBtn();
           api('/api/push/test', { method: 'POST' }).catch(() => {});
         } catch (e) {
