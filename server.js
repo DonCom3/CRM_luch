@@ -330,8 +330,6 @@ function calculateDealProfit({ contractAmount, contractDate, stage, supplyCost, 
     total_expenses: forecastExpenses, margin_percent: contractReady && contract > 0 ? forecastProfit / contract * 100 : null,
     pending_cash_out: pendingCashOut };
 }
-const isInstallationService = value => String(value || '').trim().toLocaleLowerCase('ru-RU').startsWith('монтаж');
-
 /* Снабжение для плановой прибыли:
    - выбранный поставщик учитывается уже на этапе invoice_pending (счёт выбран, ждёт admin);
    - до выбора поставщика берём сметную оценку активной заявки;
@@ -454,8 +452,8 @@ function dealFinancials(deal) {
       return { ...request, items, selected_offer };
     });
   const supply = calculateSupplyCost({ budgetItems, requests });
-  const budgetTotal = isInstallationService(deal.service) ? budgetItems.reduce((sum, item) =>
-    sum + Math.max(0, Number(item.qty) || 0) * Math.max(0, Number(item.limit_price) || 0), 0) : 0;
+  const budgetTotal = budgetItems.reduce((sum, item) =>
+    sum + Math.max(0, Number(item.qty) || 0) * Math.max(0, Number(item.limit_price) || 0), 0);
   const items = db.prepare('SELECT * FROM deal_cost_items WHERE deal_id=? AND deleted_at IS NULL ORDER BY id').all(deal.id);
   return { ...calculateDealProfit({ contractAmount, contractDate: deal.contract_date, stage: deal.stage,
       budgetCost: budgetTotal, supplyCost: supply.total, costItems: items }),
@@ -482,11 +480,11 @@ function createActualProfitSnapshot(dealId, actor) {
   const contractAmount = Number(deal.contract_amount > 0 ? deal.contract_amount : deal.amount) || 0;
   if (!(contractAmount > 0)) return { created: false, reason: 'contract_amount_missing' };
 
-  const paidRequests = isInstallationService(deal.service) ? db.prepare(`SELECT r.id, r.title, r.paid_at, o.id AS offer_id, o.delivery_cost
+  const paidRequests = db.prepare(`SELECT r.id, r.title, r.paid_at, o.id AS offer_id, o.delivery_cost
     FROM supply_requests r JOIN supply_offers o ON o.id=r.selected_offer_id AND o.request_id=r.id AND o.deleted_at IS NULL
     WHERE r.deal_id=? AND r.deleted_at IS NULL
       AND (r.status='paid' OR (r.status IN ('delivery','received') AND r.paid_at IS NOT NULL))
-    ORDER BY r.id`).all(dealId) : [];
+    ORDER BY r.id`).all(dealId);
   const paidSupply = paidRequests.map(r => {
     const goods = db.prepare('SELECT COALESCE(SUM(qty*price),0) AS total FROM supply_offer_items WHERE offer_id=?')
       .get(r.offer_id).total || 0;
@@ -633,7 +631,7 @@ function presenceList() {
 /* Сигналы снабжения для баннера и аналитики: только доступные пользователю объекты */
 function supplySignals(user) {
   const deals = db.prepare('SELECT * FROM deals WHERE deleted_at IS NULL').all()
-    .filter(d => isInstallationService(d.service) && canSeeAttentionDeal(user, d));
+    .filter(d => canSeeAttentionDeal(user, d));
   const byId = new Map(deals.map(d => [d.id, d]));
   const tomorrow = addDateDays(today(), 1);
   const signals = [];
@@ -1444,12 +1442,8 @@ async function api(req, res, url) {
   const supplyAccess = (deal) => {
     if (!deal) return 404;
     if (!canAccessDeal(user, deal)) return 403;
-    if (!isInstallationService(deal.service)) return 409;
     return 0;
   };
-  const supplyAccessMessage = code => code === 409
-    ? 'Снабжение доступно только для объектов с услугой «Монтаж».'
-    : 'Нет доступа к снабжению этой сделки';
   const supplyEvent = (deal, text) => {
     db.prepare('INSERT INTO deal_events(deal_id,kind,text,created_by,created_at) VALUES(?,?,?,?,?)')
       .run(deal.id, 'comment', text, user.login, now());
@@ -1565,7 +1559,7 @@ async function api(req, res, url) {
   /* общий реестр снабжения: только объекты, доступные пользователю */
   if (p === '/api/supply' && method === 'GET') {
     const deals = db.prepare('SELECT * FROM deals WHERE deleted_at IS NULL').all()
-      .filter(d => isInstallationService(d.service) && canAccessDeal(user, d));
+      .filter(d => canAccessDeal(user, d));
     const dealIds = new Set(deals.map(d => d.id));
     const requests = db.prepare(`SELECT r.*, d.title AS deal_title FROM supply_requests r
       JOIN deals d ON d.id=r.deal_id WHERE r.deleted_at IS NULL AND d.deleted_at IS NULL
@@ -1596,14 +1590,14 @@ async function api(req, res, url) {
   if (m && method === 'GET') {
     const deal = await supplyDeal(Number(m[1]));
     const code = supplyAccess(deal);
-    if (code) return send(res, code, { error: code === 404 ? 'Объект не найден' : code === 409 ? 'Снабжение доступно только для объектов с услугой «Монтаж».' : 'Нет доступа к снабжению этой сделки. Попросите подключить вас к объекту.' });
+    if (code) return send(res, code, { error: code === 404 ? 'Объект не найден' : 'Нет доступа к снабжению этой сделки. Попросите подключить вас к объекту.' });
     return send(res, 200, supplyDetail(deal));
   }
   m = p.match(/^\/api\/deals\/(\d+)\/supply\/budget$/);
   if (m && method === 'PUT') {
     const deal = await supplyDeal(Number(m[1]));
     const code = supplyAccess(deal);
-    if (code) return send(res, code, { error: supplyAccessMessage(code) });
+    if (code) return send(res, code, { error: 'Нет доступа к снабжению этой сделки' });
     if (!(user.role === 'admin' || deal.created_by === user.login))
       return send(res, 403, { error: 'Бюджет объекта меняет администратор или создатель сделки' });
     const b = await readBody(req);
@@ -1617,7 +1611,7 @@ async function api(req, res, url) {
   if (m && method === 'POST') {
     const deal = await supplyDeal(Number(m[1]));
     const code = supplyAccess(deal);
-    if (code) return send(res, code, { error: supplyAccessMessage(code) });
+    if (code) return send(res, code, { error: 'Нет доступа к снабжению этой сделки' });
     if (!(user.role === 'admin' || deal.created_by === user.login))
       return send(res, 403, { error: 'Бюджет и смету может изменять только администратор или создатель сделки' });
     const b = await readBody(req);
@@ -1640,7 +1634,7 @@ async function api(req, res, url) {
     if (!item) return send(res, 404, { error: 'Позиция бюджета не найдена' });
     const deal = await supplyDeal(item.deal_id);
     const code = supplyAccess(deal);
-    if (code) return send(res, code, { error: supplyAccessMessage(code) });
+    if (code) return send(res, code, { error: 'Нет доступа к снабжению этой сделки' });
     if (!(user.role === 'admin' || deal.created_by === user.login))
       return send(res, 403, { error: 'Бюджет и смету может изменять только администратор или создатель сделки' });
     if (method === 'DELETE') {
@@ -1662,7 +1656,7 @@ async function api(req, res, url) {
   if (m && method === 'POST') {
     const deal = await supplyDeal(Number(m[1]));
     const code = supplyAccess(deal);
-    if (code) return send(res, code, { error: supplyAccessMessage(code) });
+    if (code) return send(res, code, { error: 'Нет доступа к снабжению этой сделки' });
     const b = await readBody(req);
     const v = cleanSupplyItems(b.items);
     if (v.error) return send(res, 400, { error: v.error });
@@ -1698,7 +1692,7 @@ async function api(req, res, url) {
     if (!reqRow) return send(res, 404, { error: 'Заявка не найдена' });
     const deal = await supplyDeal(reqRow.deal_id);
     const code = supplyAccess(deal);
-    if (code) return send(res, code, { error: supplyAccessMessage(code) });
+    if (code) return send(res, code, { error: 'Нет доступа к снабжению этой сделки' });
     if (!['draft','rejected'].includes(reqRow.status))
       return send(res, 400, { error: 'Редактировать можно только черновик или отклонённую заявку' });
     const b = await readBody(req);
@@ -1723,7 +1717,7 @@ async function api(req, res, url) {
     if (!reqRow) return send(res, 404, { error: 'Заявка не найдена' });
     const deal = await supplyDeal(reqRow.deal_id);
     const code = supplyAccess(deal);
-    if (code) return send(res, code, { error: supplyAccessMessage(code) });
+    if (code) return send(res, code, { error: 'Нет доступа к снабжению этой сделки' });
     if (!['approved','rfq','competitive'].includes(reqRow.status))
       return send(res, 400, { error: 'Предложения поставщиков добавляют после согласования заявки' });
     const b = await readBody(req, 16e6);
@@ -1772,7 +1766,7 @@ async function api(req, res, url) {
     if (!offer) return send(res, 404, { error: 'Предложение не найдено' });
     const deal = await supplyDeal(offer.deal_id);
     const code = supplyAccess(deal);
-    if (code) return send(res, code, { error: supplyAccessMessage(code) });
+    if (code) return send(res, code, { error: 'Нет доступа к снабжению этой сделки' });
     if (!['approved','rfq','competitive'].includes(offer.req_status))
       return send(res, 400, { error: 'Нельзя удалить предложение после выбора поставщика' });
     db.prepare('UPDATE supply_offers SET deleted_at=? WHERE id=?').run(now(), offer.id);
@@ -1786,7 +1780,7 @@ async function api(req, res, url) {
     if (!reqRow) return send(res, 404, { error: 'Заявка не найдена' });
     const deal = await supplyDeal(reqRow.deal_id);
     const code = supplyAccess(deal);
-    if (code) return send(res, code, { error: supplyAccessMessage(code) });
+    if (code) return send(res, code, { error: 'Нет доступа к снабжению этой сделки' });
     const b = await readBody(req);
     const action = str(b.action, 40);
     const setStatus = (status, extra = '', params = []) =>
