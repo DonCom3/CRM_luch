@@ -668,7 +668,7 @@ async function dealCard(id) {
           '</div>'
         : (d.stage === 'done'
           ? '<div class="muted" style="margin-top:8px">Фактическая прибыль ещё не зафиксирована. ' +
-            (me.role === 'admin' ? '<button class="small primary" id="d-actual-finalize">Зафиксировать факт</button>' : 'Ожидается фиксация администратором.') + '</div>'
+            'Ожидается фиксация администратором.' + '</div>'
           : '<div class="muted" style="margin-top:8px">Фактическая прибыль будет зафиксирована после закрытия объекта и завершения всех его задач. Учитываются только оплаченные закупки и расходы.</div>')) + '</div>'
       : '<div class="muted">Расчёт пока недоступен. Заполните: ' + (financials.missing || ['сумму договора','дату заключения договора']).join(', ') + '.</div>'}
     ${!financials.ready && financials.actual_snapshot ? '<div class="financial-summary"><b>Фактическая прибыль зафиксирована: ' + money(financials.actual_snapshot.actual_profit) + '</b><div>Оплаченные расходы: ' + money(financials.actual_snapshot.actual_expenses) + '</div><div class="muted">Дата фиксации: ' + new Date(financials.actual_snapshot.created_at).toLocaleString('ru-RU') + '</div>' + (me.role === 'admin' ? '<button class="small" id="d-actual-correction">Корректировать факт</button>' : '') + '</div>' : ''}
