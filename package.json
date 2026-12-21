@@ -9,6 +9,9 @@
     "start": "node server.js",
     "test": "node test/smoke.js && node test/push.js && node test/doc-search.js && node test/supply.js && node test/chats.js"
   },
+  "dependencies": {
+    "pdfjs-dist": "3.11.174"
+  },
   "type": "commonjs",
   "version": "1.0.0"
 }
