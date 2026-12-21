@@ -1345,10 +1345,10 @@ async function viewAnalytics() {
       <i class="paid" style="height:${Math.round(m.paid / maxMonth * 100)}%" title="Оплачено: ${money(m.paid)}"></i></div>
       <span>${m.label}</span></div>`).join('');
 
-  const radar = [...(a.deadlines || []).filter(d => d.contract_end_date).map(d => ({
+  const radar = [...periodDeadlines.filter(d => d.contract_end_date).map(d => ({
       title: d.title, date: d.contract_end_date, days: d.days_left, kind: 'договор' })),
-    ...(a.prescriptions || []).map(d => ({ title: d.title, date: d.deadline,
-      days: Math.round((new Date(d.deadline) - new Date(todayStr)) / 864e5), kind: 'предписание МЧС' }))]
+    ...periodPrescriptions.map(d => ({ title: d.title, date: d.deadline,
+      days: Math.round((Date.parse(`${d.deadline}T00:00:00.000Z`) - Date.parse(`${currentDateKey}T00:00:00.000Z`)) / 864e5), kind: 'предписание МЧС' }))]
     .sort((x, y) => x.days - y.days).slice(0, 8);
   const counts = obj => Object.entries(obj).sort((x, y) => y[1] - x[1]).map(([k, v]) =>
     `<div class="row"><span style="flex:1">${esc(k)}</span><b class="j-num">${v}</b></div>`).join('')
@@ -1381,7 +1381,7 @@ async function viewAnalytics() {
         <div id="j-stage-info" class="muted" style="text-align:center">Нажмите на сегмент кольца или стадию</div>
         ${stageData.map(x => `<div class="row j-stage" data-stage="${x.stage}" style="cursor:pointer">
           <span class="j-dot" style="background:${stageColors[x.stage]}"></span>
-          <span style="flex:1">${x.label}</span><span class="muted">конв. ${conv(i)}</span>
+          <span style="flex:1">${x.label}</span>
           <b class="j-num">${x.count} · ${money(x.sum)}</b></div>`).join('')}
       </section>
       <section class="j-panel glass"><h2>Сигналы Джарвиса</h2>
@@ -1399,13 +1399,13 @@ async function viewAnalytics() {
         <div class="muted">Договоры (оранжевый) и оплачено (голубой), по дате заключения</div>
         <div class="j-chart">${moneyHtml}</div></section>
       <section class="j-panel glass"><h2>Снабжение</h2>
-        <div class="row"><span style="flex:1">Закуплено по согласованным счетам</span><b class="j-num">${money((a.supply || {}).spent)}</b></div>
-        <div class="row"><span style="flex:1">Экономия против сметы</span><b class="j-num">${money((a.supply || {}).savings)}</b></div>
-        ${Object.entries((a.supply || {}).by_status || {}).map(([k, v]) =>
+        <div class="row"><span style="flex:1">Закуплено по согласованным счетам</span><b class="j-num">${money(periodSupply.spent)}</b></div>
+        <div class="row"><span style="flex:1">Экономия против сметы</span><b class="j-num">${money(periodSupply.savings)}</b></div>
+        ${Object.entries(periodSupply.by_status).map(([k, v]) =>
           `<div class="row"><span style="flex:1">${SUPPLY_STATUS[k] || k}</span><b class="j-num">${v}</b></div>`).join('') || '<div class="muted">Заявок снабжения пока нет</div>'}
       </section>
-      <section class="j-panel glass"><h2>Источники заявок</h2>${counts(a.sources)}</section>
-      <section class="j-panel glass"><h2>Причины отказа</h2>${counts(a.refusals)}</section>
+      <section class="j-panel glass"><h2>Источники заявок</h2>${counts(deals.reduce((acc, d) => { const k = d.source || 'Не указан'; acc[k] = (acc[k] || 0) + 1; return acc; }, {}))}</section>
+      <section class="j-panel glass"><h2>Причины отказа</h2>${counts(deals.filter(d => d.stage === 'refusal').reduce((acc, d) => { const k = d.refusal_reason || 'Не указана'; acc[k] = (acc[k] || 0) + 1; return acc; }, {}))}</section>
     </div></div>`;
   animateNumbers($('#view'));
   prevSignalSig = signalSig;
