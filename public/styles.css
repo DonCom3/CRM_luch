@@ -1444,3 +1444,57 @@ html[data-anim="off"] .anim-track:after{transition:none!important}
 .empty-guidance{margin:0 0 14px;padding:14px 16px}
 .empty-guidance>p{margin:5px 0 12px;line-height:1.45}
 .empty-guidance>button{min-height:38px}
+
+
+/* Compact dark brand bar: consistent with the graphite CRM workspace. */
+header.top{
+  min-height:62px;
+  padding:9px 13px;
+  background:linear-gradient(110deg,#191e26 0%,#151a21 72%,#171c24 100%);
+  border:1px solid #303844;
+  border-radius:10px;
+  box-shadow:0 3px 12px rgba(0,0,0,.18);
+}
+header.top .logo-box{
+  flex:0 0 42px;width:42px;height:42px;padding:2px;
+  background:transparent;border:0;border-radius:0;
+}
+header.top .brand-copy h1{color:#f0f2f5;font-size:15px;font-weight:700;letter-spacing:-.01em}
+header.top .brand-copy .sub{color:#929cab;font-size:10px}
+header.top .user-chip{
+  background:#202630;border-color:#343d49;color:#d0d6df;
+}
+header.top .user-chip .avatar{background:#2b3440;border-color:#3a4655;color:#e3e7ed}
+header.top .user-details b{color:#e8ebef}
+header.top .user-details small{color:#98a2b1}
+header.top .anim-toggle{
+  background:#202630;border-color:#343d49;color:#c5ccd6;
+}
+header.top .anim-track{background:#596575}
+header.top .anim-toggle input:checked+.anim-track{background:#b18b3b}
+header.top .top-actions #push-ui button{
+  background:#202b27;border-color:#35483d;color:#a8d0b4;
+}
+header.top .top-actions .logout-btn{
+  background:#202630;border-color:#343d49;color:#c5ccd6;
+}
+header.top .top-actions .logout-btn:hover,
+header.top .user-chip:hover,
+header.top .anim-toggle:hover{background:#29313d;border-color:#465364}
+header.top .logo-box img{filter:drop-shadow(0 1px 2px rgba(0,0,0,.2))}
+.legacy-deals{margin:0 0 14px;padding:12px 14px;border:1px solid var(--line-strong);border-radius:var(--r-md);background:var(--bg-elev-1)}
+.legacy-deals-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.legacy-deals-head span,.legacy-deals>p{color:var(--fg-muted);font-size:12px}
+.legacy-deals>p{margin:5px 0 9px}
+.legacy-deals-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:6px}
+.legacy-deal{display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:0;height:auto;min-height:44px;padding:8px 10px;text-align:left;background:var(--bg-elev-2);border-color:var(--line)}
+.legacy-deal span{display:flex;flex-direction:column;min-width:0}
+.legacy-deal small{color:var(--fg-muted);font-size:11px}
+.object-kanban{grid-template-columns:repeat(4,minmax(205px,1fr))}
+@media(max-width:1450px){.object-kanban{grid-template-columns:repeat(4,minmax(205px,1fr))}}
+@media(max-width:900px){.object-kanban{grid-template-columns:repeat(4,minmax(205px,1fr))}}
+@media(max-width:600px){
+  header.top{background:#191e26}
+  .object-kanban{grid-template-columns:repeat(4,minmax(205px,1fr))}
+  .legacy-deals-list{grid-template-columns:minmax(0,1fr)}
+}
