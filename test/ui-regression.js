@@ -20,6 +20,8 @@ assert.match(app, /type="checkbox" role="switch" data-anim-toggle/,
   'переключатель анимации — доступный on/off switch');
 assert.match(app, /input\.onchange = \(\) => applyAnimMode\(input\.checked \? 'on' : 'off'\)/,
   'переключатель реально меняет режим анимации');
+assert.match(styles, /html:not\(\[data-anim="on"\]\)[\s\S]{0,220}animation-duration:\.01ms!important/,
+  'пользователь может вручную включить анимацию даже при системном reduced-motion');
 assert.match(styles, /html\[data-anim="off"\][\s\S]{0,220}transition:none!important/,
   'выключение отключает CSS-анимации и переходы');
 assert.match(app, /\['sales','Продажи'\][\s\S]{0,80}\['funnel','Объекты'\]/,
