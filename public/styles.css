@@ -266,6 +266,7 @@ td,th{padding:8px 6px;border-bottom:1px solid var(--line);text-align:left;vertic
 .deal-tabs button{min-height:36px;padding:8px 13px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--bg-elev-1);color:var(--fg)}
 .deal-tabs button.active{background:var(--accent);border-color:var(--accent);color:var(--accent-fg);font-weight:600}
 .deal-layout [data-pane]{display:none;min-width:0}
+.deal-layout [data-pane][hidden]{display:none!important}
 .deal-layout[data-active="object"] [data-pane="object"],
 .deal-layout[data-active="chat"] [data-pane="chat"],
 .deal-layout[data-active="docs"] [data-pane="docs"],
