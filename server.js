@@ -1622,7 +1622,8 @@ async function api(req, res, url) {
   /* аналитика */
   if (p === '/api/analytics' && method === 'GET') {
     const deals = db.prepare('SELECT * FROM deals WHERE deleted_at IS NULL').all()
-      .filter(d => canSeeAttentionDeal(user, d)).map(dealRow);
+      .filter(d => canAccessDeal(user, d)).map(dealRow);
+    const attentionDeals = deals.filter(d => canSeeAttentionDeal(user, d));
     const countBy = (arr, f) => arr.reduce((acc, x) => { const k = f(x) || 'Не указан'; acc[k] = (acc[k]||0)+1; return acc; }, {});
     return send(res, 200, {
       sources: countBy(deals, d => d.source),
@@ -1630,16 +1631,16 @@ async function api(req, res, url) {
         return { service: sv, count: ds.length, sum: ds.reduce((a,d) => a + (d.amount||0), 0),
           active: ds.filter(d => d.stage !== 'done' && d.stage !== 'refusal').length }; }),
       refusals: countBy(deals.filter(d => d.stage === 'refusal'), d => d.refusal_reason),
-      debts: deals.filter(d => d.debt > 0)
+      debts: attentionDeals.filter(d => d.debt > 0)
         .map(d => ({ id: d.id, title: d.title, debt: d.debt, contract_end_date: d.contract_end_date, next_payment_date: d.next_payment_date })),
-      deadlines: deals.filter(d => d.deadline_alert)
+      deadlines: attentionDeals.filter(d => d.deadline_alert)
         .map(d => ({ id: d.id, title: d.title, alert: d.deadline_alert, days_left: d.days_left, contract_end_date: d.contract_end_date }))
         .sort((a,b) => (a.days_left ?? 999) - (b.days_left ?? 999)),
-      to_pending: deals.filter(d => d.to_pending)
+      to_pending: attentionDeals.filter(d => d.to_pending)
         .map(d => ({ id: d.id, title: d.title, to_month_end: d.to_month_end, to_done_month: d.to_done_month })),
-      stalled: deals.filter(d => d.stalled).map(d => ({ id: d.id, title: d.title, stage: d.stage, next_step: d.next_step, next_step_date: d.next_step_date })),
+      stalled: attentionDeals.filter(d => d.stalled).map(d => ({ id: d.id, title: d.title, stage: d.stage, next_step: d.next_step, next_step_date: d.next_step_date })),
       supply: supplySignals(user),
-      prescriptions: deals.filter(d => d.prescription_deadline && d.stage !== 'done' && d.stage !== 'refusal')
+      prescriptions: attentionDeals.filter(d => d.prescription_deadline && d.stage !== 'done' && d.stage !== 'refusal')
         .sort((a,b) => a.prescription_deadline.localeCompare(b.prescription_deadline))
         .map(d => ({ id: d.id, title: d.title, deadline: d.prescription_deadline, overdue: d.prescription_deadline < today() })),
     });
