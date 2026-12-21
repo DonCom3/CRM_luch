@@ -598,10 +598,14 @@ async function api(req, res, url) {
   if (p === '/api/backup' && method === 'GET') {
     if (user.role !== 'admin') return send(res, 403, { error: 'Только для администратора' });
     const tmp = path.join(DATA_DIR, 'backup-download.db');
-    try { fs.rmSync(tmp, { force: true }); } catch {}
-    db.exec(`VACUUM INTO '${tmp.replace(/'/g, "''")}'`);
-    const data = fs.readFileSync(tmp);
-    try { fs.rmSync(tmp, { force: true }); } catch {}
+    let data;
+    try {
+      try { fs.rmSync(tmp, { force: true }); } catch {}
+      db.exec(`VACUUM INTO '${tmp.replace(/'/g, "''")}'`);
+      data = fs.readFileSync(tmp);
+    } finally {
+      try { fs.rmSync(tmp, { force: true }); } catch {}
+    }
     audit(user.login, 'update', 'backup', null, 'Скачана резервная копия базы CRM');
     res.writeHead(200, { 'Content-Type': 'application/octet-stream',
       'Content-Disposition': `attachment; filename="crm-backup-${today()}.db"`,
