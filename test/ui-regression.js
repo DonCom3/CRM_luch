@@ -137,7 +137,7 @@ const animSandbox = {
     querySelectorAll(selector) { assert.equal(selector,'[data-anim-key]'); return [animatedNumber]; }
   }
 };
-vm.runInNewContext(animSource + '\\nglobalThis.setAnimMode = applyAnimMode;', animSandbox);
+vm.runInNewContext(animSource + '\nglobalThis.setAnimMode = applyAnimMode;', animSandbox);
 animSandbox.setAnimMode('off');
 assert.equal(animSandbox.document.documentElement.dataset.anim,'off');
 assert.equal(switchInput.checked,false);
