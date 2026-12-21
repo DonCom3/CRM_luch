@@ -452,7 +452,7 @@ function dealFinancials(deal) {
           items: db.prepare('SELECT * FROM supply_offer_items WHERE offer_id=? ORDER BY id').all(offer.id) };
       }
       return { ...request, items, selected_offer };
-    });
+    }) : [];
   const supply = calculateSupplyCost({ budgetItems, requests });
   const budgetTotal = budgetItems.reduce((sum, item) =>
     sum + Math.max(0, Number(item.qty) || 0) * Math.max(0, Number(item.limit_price) || 0), 0);
