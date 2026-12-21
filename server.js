@@ -110,6 +110,9 @@ if (!db.prepare("SELECT name FROM pragma_table_info('users') WHERE name='disable
   db.exec('ALTER TABLE users ADD COLUMN disabled INTEGER NOT NULL DEFAULT 0');
 if (!db.prepare("SELECT name FROM pragma_table_info('users') WHERE name='last_seen_at'").get())
   db.exec('ALTER TABLE users ADD COLUMN last_seen_at TEXT');
+for (const [col, def] of [['full_name', "TEXT NOT NULL DEFAULT ''"], ['phone', "TEXT NOT NULL DEFAULT ''"], ['email', "TEXT NOT NULL DEFAULT ''"]])
+  if (!db.prepare(`SELECT name FROM pragma_table_info('users') WHERE name='${col}'`).get())
+    db.exec(`ALTER TABLE users ADD COLUMN ${col} ${def}`);
 if (!db.prepare("SELECT name FROM pragma_table_info('deals') WHERE name='budget_amount'").get())
   db.exec('ALTER TABLE deals ADD COLUMN budget_amount REAL NOT NULL DEFAULT 0');
 for (const col of ['contract_date','contract_end_date','to_done_month'])
@@ -528,7 +531,22 @@ async function api(req, res, url) {
     res.setHeader('Set-Cookie', 'crm_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0');
     return send(res, 200, { ok: true });
   }
-  if (p === '/api/me') return send(res, 200, { login: user.login, role: user.role, must_change: !!user.must_change });
+  if (p === '/api/me' && method === 'GET') return send(res, 200, {
+    login: user.login, role: user.role, must_change: !!user.must_change,
+    full_name: user.full_name || '', phone: user.phone || '', email: user.email || ''
+  });
+  if (p === '/api/me' && method === 'PUT') {
+    const b = await readBody(req);
+    const fullName = str(b.full_name, 120), phone = str(b.phone, 40), email = str(b.email, 100).toLowerCase();
+    if (email && !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$/.test(email))
+      return send(res, 400, { error: 'Email должен быть в формате name@company.ru' });
+    if (phone && !/^[+0-9()\\-\\s]{5,40}$/.test(phone))
+      return send(res, 400, { error: 'Проверьте формат телефона' });
+    db.prepare('UPDATE users SET full_name=?, phone=?, email=? WHERE id=?').run(fullName, phone, email, user.id);
+    audit(user.login, 'update', 'user_profile', user.id, 'Обновил контактные данные профиля');
+    return send(res, 200, { login: user.login, role: user.role, must_change: !!user.must_change,
+      full_name: fullName, phone, email });
+  }
 
   if (p === '/api/change-password' && method === 'POST') {
     const b = await readBody(req);
