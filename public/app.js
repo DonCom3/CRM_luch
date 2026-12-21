@@ -585,7 +585,7 @@ async function dealCard(id) {
       return `<div style="margin:8px 0"><b>${STAGE_LABELS[s]}</b>${fs.map(f => `
         <div class="row"><span style="flex:1">📎 <a href="#" data-file-view="${f.id}">${esc(f.filename)}</a>
           <span class="muted">${Math.max(1, Math.round(f.size / 1024))} КБ · ${esc(f.uploaded_by)} · ${new Date(f.created_at).toLocaleDateString('ru-RU')}</span></span>
-          <button class="small danger" data-file-del="${f.id}">удалить</button></div>`).join('')}</div>`;
+          ${can_manage_participants ? `<button class="small danger" data-file-del="${f.id}">удалить</button>` : ''}</div>`).join('')}</div>`;
     }).join('') || '<div class="muted">Файлов пока нет</div>'}
     <h3 class="sec">Чек-лист документов</h3>
     ${S.meta.docs.map(k => `<label class="doc"><input type="checkbox" data-doc="${k}" ${d.docs[k]?'checked':''}> ${DOC_LABELS[k]}</label>`).join('')}
@@ -597,7 +597,7 @@ async function dealCard(id) {
       <button class="primary" id="ev-add">Добавить</button></div>
     <div>${events.map(ev => `<div class="event"><span class="badge">${KIND_LABELS[ev.kind] || ev.kind}</span>
       ${esc(ev.text)}<div class="muted">${esc(ev.created_by)} · ${new Date(ev.created_at).toLocaleString('ru-RU')}
-      <button class="small danger" data-ev-del="${ev.id}">удалить</button></div></div>`).join('') || '<div class="muted">Записей пока нет</div>'}</div>
+      ${me.role === 'admin' || ev.created_by === me.login ? `<button class="small danger" data-ev-del="${ev.id}">удалить</button>` : ''}</div></div>`).join('') || '<div class="muted">Записей пока нет</div>'}</div>
     <div class="muted" style="margin-top:12px">Создал: ${esc(d.created_by)} · изменил: ${esc(d.updated_by)} · ${new Date(d.updated_at).toLocaleString('ru-RU')}</div>
     <div style="display:flex;gap:10px;margin-top:14px;flex-wrap:wrap">
       ${can_manage_participants ? '<button class="primary" id="d-edit">Редактировать</button>' : ''}
