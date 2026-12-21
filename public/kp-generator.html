@@ -1171,16 +1171,14 @@ async function decodeSmartData(data){
 /* ============ Умная ссылка из генератора ============ */
 async function makeSmartLink(){
   const label=($('smartLabel').value||'').trim().replace(/\s+/g,'-');
-  const notifyEmail=(S.email||'').trim();
   if(!sections.length){setStatus('err','Сначала загрузите смету или нажмите «Пример».');return;}
   if(!label){setStatus('err','Укажите метку получателя.');$('smartLabel').focus();return;}
-  if(!notifyEmail){setStatus('err','Укажите email ответственного менеджера в контактах КП перед созданием умной ссылки.');return;}
   const data=await encodeSmartData(smartState());
   const url=SMART_LINK_BASE+'?c='+encodeURIComponent(label)+'#d='+data;
   $('smartUrl').value=url;
   $('smartBox').style.display='block';
   $('smartLen').textContent='Длина ссылки: '+url.length+' символов. Одна метка — один получатель: для другого человека сделайте ссылку с другой меткой, тогда будет видно, чью ссылку переслали.';
-  setStatus('ok','Умная ссылка готова. Отправьте её клиенту вместо файла: при открытии придёт письмо на '+notifyEmail+'.');
+  setStatus('ok','Умная ссылка готова. Отправьте её клиенту вместо файла. Уведомления о просмотре временно отключены до настройки общего адреса.');
 }
 async function copySmartLink(){
   const url=$('smartUrl').value;if(!url)return;
