@@ -707,14 +707,14 @@ async function dealCard(id) {
           ' · задач завершено: ' + financials.actual_snapshot.task_count + '</div>' +
           (financials.actual_snapshot.adjustment_reason ? '<div class="muted">Последняя корректировка: ' + esc(financials.actual_snapshot.adjustment_reason) + '</div>' : '') +
           (financials.actual_snapshot.history || []).map(h => '<div class="muted">Корректировка ' + new Date(h.changed_at).toLocaleString('ru-RU') + ': ' + money(h.previous_adjustment) + ' → ' + money(h.new_adjustment) + ' · ' + esc(h.changed_by) + ' · ' + esc(h.reason) + '</div>').join('') +
-          (me.role === 'admin' ? '<button class="small" id="d-actual-correction">Корректировать факт</button>' : '') +
           '</div>'
         : (d.stage === 'done'
           ? '<div class="muted" style="margin-top:8px">Фактическая прибыль ещё не зафиксирована. ' +
             'Ожидается фиксация администратором.' + '</div>'
           : '<div class="muted" style="margin-top:8px">Фактическая прибыль будет зафиксирована после закрытия объекта и завершения всех его задач. Учитываются только оплаченные закупки и расходы.</div>')) + '</div>'
       : '<div class="muted">Расчёт пока недоступен. Заполните: ' + (financials.missing || ['сумму договора','дату заключения договора']).join(', ') + '.</div>'}
-    ${!financials.ready && financials.actual_snapshot ? '<div class="financial-summary"><b>Фактическая прибыль зафиксирована: ' + money(financials.actual_snapshot.actual_profit) + '</b><div>Оплаченные расходы: ' + money(financials.actual_snapshot.actual_expenses) + '</div><div class="muted">Дата фиксации: ' + new Date(financials.actual_snapshot.created_at).toLocaleString('ru-RU') + '</div>' + (me.role === 'admin' ? '<button class="small" id="d-actual-correction">Корректировать факт</button>' : '') + '</div>' : ''}
+    ${!financials.ready && financials.actual_snapshot ? '<div class="financial-summary"><b>Фактическая прибыль зафиксирована: ' + money(financials.actual_snapshot.actual_profit) + '</b><div>Оплаченные расходы: ' + money(financials.actual_snapshot.actual_expenses) + '</div><div class="muted">Дата фиксации: ' + new Date(financials.actual_snapshot.created_at).toLocaleString('ru-RU') + '</div>' + '</div>' : ''}
+    ${financials.actual_snapshot && me.role === 'admin' ? '<button class="small" id="d-actual-correction">Корректировать факт</button>' : ''}
     ${d.stage === 'done' && !financials.actual_snapshot && me.role === 'admin' ? '<button class="small primary" id="d-actual-finalize">Зафиксировать фактическую прибыль</button>' : ''}
     ${financials.pending_cash_out > 0 ? '<div class="overdue">Ожидает согласования кэш-аут: ' + money(financials.pending_cash_out) + '. До решения администратора в расходах и прибыли не учитывается.</div>' : ''}
     ${can_chat ? '<button class="small" id="d-add-cost">+ Добавить расход</button>' : ''}
