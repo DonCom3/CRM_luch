@@ -61,6 +61,15 @@ function assert(cond, msg) { if (!cond) throw new Error('FAIL: ' + msg); console
       next_step: 'Позвонить', next_step_date: '2999-01-01', stage: 'work', contract_amount: 150000, paid: 50000,
       contract_date: '2020-01-01', contract_end_date: '2020-02-01' } });
     assert(r.status === 201, 'объект создан'); const dealId = r.data.id;
+    r = await req('/api/deals', { method: 'POST', body: { title: 'Автосумма договора',
+      service: 'Монтаж', amount: 30000, stage: 'proposal' } });
+    assert(r.status === 201, 'сделка для проверки автосуммы создана'); const autoContractId = r.data.id;
+    r = await req('/api/deals/' + autoContractId, { method: 'PUT', body: { stage: 'contract' } });
+    assert(r.status === 200, 'переход на стадию договора сохранён');
+    r = await req('/api/state');
+    const autoContract = r.data.deals.find(d => d.id === autoContractId);
+    assert(autoContract.contract_amount === 30000 && autoContract.deadline_alert === 'no_date',
+      'при переходе в договор сумма сделки подставляется в договор и появляется предупреждение о сроке');
     r = await req(`/api/deals/${dealId}/files`, { method: 'POST', body: {
       filename: 'test-upload.html', mime: 'text/html', stage: 'work',
       data_base64: Buffer.from('<script>document.body.innerHTML="xss"</script>').toString('base64') } });
