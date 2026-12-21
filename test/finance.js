@@ -156,3 +156,7 @@ assert.match(server, /function createActualProfitSnapshot/);
 assert.match(server, /deal_profit_snapshot_history/);
 assert.match(server, /Корректировать фактическую прибыль может только администратор/);
 assert.match(server, /Нельзя добавлять задачи к закрытому объекту/);
+
+assert.match(server, /r\.status='paid' OR \(r\.status IN \('delivery','received'\) AND r\.paid_at IS NOT NULL\)/, 'в факт не попадают статусы доставки без даты оплаты');
+assert.match(server, /SELECT previous_adjustment,new_adjustment,reason,changed_by,changed_at FROM deal_profit_snapshot_history/);
+assert.match(app, /financials\.actual_snapshot\.history/);
