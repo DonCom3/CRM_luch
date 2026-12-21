@@ -665,6 +665,8 @@ async function api(req, res, url) {
     const id = Number(m[1]);
     const deal = db.prepare('SELECT * FROM deals WHERE id=? AND deleted_at IS NULL').get(id);
     if (!deal) return send(res, 404, { error: 'Объект не найден' });
+    if (!canAccessDeal(user, deal))
+      return send(res, 403, { error: 'Нет доступа к истории этой сделки' });
     const b = await readBody(req);
     const kind = ['call','meeting','comment'].includes(b.kind) ? b.kind : 'comment';
     const text = str(b.text, 2000);
@@ -679,6 +681,11 @@ async function api(req, res, url) {
   if (m && method === 'DELETE') {
     const ev = db.prepare('SELECT * FROM deal_events WHERE id=? AND deal_id=? AND deleted_at IS NULL').get(Number(m[2]), Number(m[1]));
     if (!ev) return send(res, 404, { error: 'Запись не найдена' });
+    const deal = db.prepare('SELECT * FROM deals WHERE id=? AND deleted_at IS NULL').get(Number(m[1]));
+    if (!deal || !canAccessDeal(user, deal))
+      return send(res, 403, { error: 'Нет доступа к истории этой сделки' });
+    if (user.role !== 'admin' && ev.created_by !== user.login)
+      return send(res, 403, { error: 'Удалить запись может её автор или администратор' });
     db.prepare('UPDATE deal_events SET deleted_at=? WHERE id=?').run(now(), ev.id);
     audit(user.login, 'delete', 'deal_event', ev.id, `Удалена запись истории: ${ev.text.slice(0,120)}`);
     return send(res, 200, { ok: true });
@@ -688,6 +695,8 @@ async function api(req, res, url) {
     const id = Number(m[1]);
     const deal = db.prepare('SELECT * FROM deals WHERE id=? AND deleted_at IS NULL').get(id);
     if (!deal) return send(res, 404, { error: 'Объект не найден' });
+    if (!canAccessDeal(user, deal))
+      return send(res, 403, { error: 'Нет доступа к документам этой сделки' });
     const b = await readBody(req);
     if (!DOCS.includes(b.doc_key)) return send(res, 400, { error: 'Неизвестный документ' });
     db.prepare(`INSERT INTO deal_docs(deal_id,doc_key,done,updated_by,updated_at) VALUES(?,?,?,?,?)
@@ -703,6 +712,8 @@ async function api(req, res, url) {
     const id = Number(m[1]);
     const deal = db.prepare('SELECT * FROM deals WHERE id=? AND deleted_at IS NULL').get(id);
     if (!deal) return send(res, 404, { error: 'Объект не найден' });
+    if (!canManageParticipants(user, deal))
+      return send(res, 403, { error: 'Отмечать выполнение ТО может администратор или создатель сделки' });
     const month = today().slice(0,7);
     db.prepare('UPDATE deals SET to_done_month=?, updated_by=?, updated_at=? WHERE id=?').run(month, user.login, now(), id);
     audit(user.login, 'update', 'deal', id, `ТО за ${month} выполнено по объекту «${deal.title}»`);
@@ -1079,6 +1090,8 @@ async function api(req, res, url) {
     const deal = await supplyDeal(Number(m[1]));
     const code = supplyAccess(deal);
     if (code) return send(res, code, { error: 'Нет доступа к снабжению этой сделки' });
+    if (!(user.role === 'admin' || deal.created_by === user.login))
+      return send(res, 403, { error: 'Бюджет и смету может изменять только администратор или создатель сделки' });
     const b = await readBody(req);
     const v = cleanSupplyItems(b.items);
     if (v.error) return send(res, 400, { error: v.error });
@@ -1098,6 +1111,8 @@ async function api(req, res, url) {
     const deal = await supplyDeal(item.deal_id);
     const code = supplyAccess(deal);
     if (code) return send(res, code, { error: 'Нет доступа к снабжению этой сделки' });
+    if (!(user.role === 'admin' || deal.created_by === user.login))
+      return send(res, 403, { error: 'Бюджет и смету может изменять только администратор или создатель сделки' });
     if (method === 'DELETE') {
       db.prepare('UPDATE deal_budget_items SET deleted_at=? WHERE id=?').run(now(), item.id);
       audit(user.login, 'delete', 'deal_budget_item', item.id, `Удалена позиция бюджета «${item.name}» объекта «${deal.title}»`);
