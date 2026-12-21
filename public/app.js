@@ -178,7 +178,6 @@ function render() {
       <div class="spacer"></div>
       <span class="user-chip"><span class="avatar">${esc(me.login.slice(0,2).toUpperCase())}</span>${esc(me.login)} · ${me.role === 'admin' ? 'администратор' : 'менеджер'}</span>
       ${animSwitchHtml()}
-      <span id="presence-ui"></span>
       <span id="push-ui"></span>
       <button class="small" id="logout">Выйти</button>
     </header>
@@ -229,7 +228,6 @@ ${tab === 'funnel' ? `<div class="stats">
   if (activeTabBtn && tabChanged) activeTabBtn.classList.add('glow-in');
   if (activeTabBtn && window.innerWidth <= 760) activeTabBtn.scrollIntoView({ block: 'nearest', inline: 'center' });
   initPushUI();
-  renderPresence();
   startHeartbeat();
   animateNumbers(document.querySelector('.stats'));
   prevAlertSig = alertSig;
