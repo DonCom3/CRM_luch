@@ -264,8 +264,8 @@ function dealRow(d) {
   const deadline_alert = (!isTO && concluded && d.stage !== 'done')
     ? (daysLeft === null ? 'no_date' : daysLeft < 0 ? 'overdue' : daysLeft <= 14 ? 'soon' : '') : '';
   const to_pending = isTO && concluded && d.stage !== 'done' && d.to_done_month !== curMonth;
-  return { ...d, docs, debt, unpaid, is_to: isTO, days_left: daysLeft, deadline_alert,
-    to_pending, to_month_end: monthEnd, cur_month: curMonth, stalled: isStalled(d) };
+  return { ...d, docs, debt, unpaid, is_to: isTO, contract_date_missing: concluded && !d.contract_date,
+    days_left: daysLeft, deadline_alert, to_pending, to_month_end: monthEnd, cur_month: curMonth, stalled: isStalled(d) };
 }
 /* ---------- чат сделки: участники, доступ, непрочитанные ---------- */
 function participantsOf(dealId) {
