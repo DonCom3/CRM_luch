@@ -538,9 +538,9 @@ async function api(req, res, url) {
   if (p === '/api/me' && method === 'PUT') {
     const b = await readBody(req);
     const fullName = str(b.full_name, 120), phone = str(b.phone, 40), email = str(b.email, 100).toLowerCase();
-    if (email && !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$/.test(email))
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email))
       return send(res, 400, { error: 'Email должен быть в формате name@company.ru' });
-    if (phone && !/^[+0-9()\\-\\s]{5,40}$/.test(phone))
+    if (phone && !/^[+0-9()\\-\s]{5,40}$/.test(phone))
       return send(res, 400, { error: 'Проверьте формат телефона' });
     db.prepare('UPDATE users SET full_name=?, phone=?, email=? WHERE id=?').run(fullName, phone, email, user.id);
     audit(user.login, 'update', 'user_profile', user.id, 'Обновил контактные данные профиля');
