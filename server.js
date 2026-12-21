@@ -791,14 +791,16 @@ async function api(req, res, url) {
       return send(res, 403, { error: 'Нет доступа к документам этой сделки. Попросите подключить вас к объекту.' });
     const inline = !!m[2];
     const ext = (f.filename.split('.').pop() || '').toLowerCase();
+    const isHtml = ['html','htm','xhtml'].includes(ext) || /^text\/html(?:;|$)/i.test(f.mime || '');
     const viewMime = { pdf:'application/pdf', jpg:'image/jpeg', jpeg:'image/jpeg', png:'image/png',
-      html:'text/html; charset=utf-8', txt:'text/plain; charset=utf-8' }[ext];
+      html:'text/html; charset=utf-8', htm:'text/html; charset=utf-8',
+      xhtml:'application/xhtml+xml; charset=utf-8', txt:'text/plain; charset=utf-8' }[ext];
     res.writeHead(200, { 'Content-Type': (inline && viewMime) || f.mime || 'application/octet-stream',
       'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(f.filename)}`,
       'X-Content-Type-Options': 'nosniff',
       'Referrer-Policy': 'no-referrer',
       /* Прямой HTML-просмотр: opaque sandbox, без скриптов, сети, форм и вложенных фреймов. */
-      ...(inline && ext === 'html' ? {
+      ...(inline && isHtml ? {
         'X-Frame-Options': 'SAMEORIGIN',
         'Content-Security-Policy': "sandbox; default-src 'none'; base-uri 'none'; object-src 'none'; script-src 'none'; connect-src 'none'; form-action 'none'; frame-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; font-src data:; media-src data:"
       } : {}) });
