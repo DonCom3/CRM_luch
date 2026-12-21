@@ -116,7 +116,7 @@ assert.equal(planVsForecast.planned_profit, 338028.17,
   'плановая прибыль рассчитывается от ручного бюджета объекта');
 assert.equal(planVsForecast.forecast_profit, 530000,
   'прогнозная прибыль рассчитывается от текущей стоимости снабжения');
-assert.ok(Math.abs(planVsForecast.planned_margin_percent - 29.3937547826) < 1e-8);
+assert.ok(Math.abs(planVsForecast.planned_margin_percent - 29.393753913043476) < 1e-8);
 assert.ok(Math.abs(planVsForecast.forecast_margin_percent - 46.0869565217) < 1e-8);
 assert.equal(planVsForecast.planned_total_expenses, 811971.83);
 assert.equal(planVsForecast.forecast_total_expenses, 620000);
