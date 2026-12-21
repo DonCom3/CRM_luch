@@ -330,6 +330,8 @@ function calculateDealProfit({ contractAmount, contractDate, stage, supplyCost, 
     total_expenses: forecastExpenses, margin_percent: contractReady && contract > 0 ? forecastProfit / contract * 100 : null,
     pending_cash_out: pendingCashOut };
 }
+const isInstallationService = value => String(value || '').trim().toLocaleLowerCase('ru-RU').startsWith('монтаж');
+
 /* Снабжение для плановой прибыли:
    - выбранный поставщик учитывается уже на этапе invoice_pending (счёт выбран, ждёт admin);
    - до выбора поставщика берём сметную оценку активной заявки;
@@ -438,7 +440,7 @@ function dealFinancials(deal) {
     : (['contract','work','done'].includes(deal.stage) ? (deal.amount || 0) : 0);
   const budgetItems = db.prepare('SELECT * FROM deal_budget_items WHERE deal_id=? AND deleted_at IS NULL ORDER BY id').all(deal.id);
   const activeStatuses = ['pending','approved','rfq','competitive','invoice_pending','to_pay','paid','delivery','received'];
-  const requests = db.prepare(`SELECT * FROM supply_requests WHERE deal_id=? AND deleted_at IS NULL
+  const requests = isInstallationService(deal.service) ? db.prepare(`SELECT * FROM supply_requests WHERE deal_id=? AND deleted_at IS NULL
     AND status IN (${activeStatuses.map(() => '?').join(',')}) ORDER BY id`).all(deal.id, ...activeStatuses)
     .map(request => {
       const items = db.prepare('SELECT * FROM supply_request_items WHERE request_id=? ORDER BY id').all(request.id);
@@ -631,7 +633,7 @@ function presenceList() {
 /* Сигналы снабжения для баннера и аналитики: только доступные пользователю объекты */
 function supplySignals(user) {
   const deals = db.prepare('SELECT * FROM deals WHERE deleted_at IS NULL').all()
-    .filter(d => canSeeAttentionDeal(user, d));
+    .filter(d => isInstallationService(d.service) && canSeeAttentionDeal(user, d));
   const byId = new Map(deals.map(d => [d.id, d]));
   const tomorrow = addDateDays(today(), 1);
   const signals = [];
@@ -1442,6 +1444,7 @@ async function api(req, res, url) {
   const supplyAccess = (deal) => {
     if (!deal) return 404;
     if (!canAccessDeal(user, deal)) return 403;
+    if (!isInstallationService(deal.service)) return 409;
     return 0;
   };
   const supplyEvent = (deal, text) => {
@@ -1559,7 +1562,7 @@ async function api(req, res, url) {
   /* общий реестр снабжения: только объекты, доступные пользователю */
   if (p === '/api/supply' && method === 'GET') {
     const deals = db.prepare('SELECT * FROM deals WHERE deleted_at IS NULL').all()
-      .filter(d => canAccessDeal(user, d));
+      .filter(d => isInstallationService(d.service) && canAccessDeal(user, d));
     const dealIds = new Set(deals.map(d => d.id));
     const requests = db.prepare(`SELECT r.*, d.title AS deal_title FROM supply_requests r
       JOIN deals d ON d.id=r.deal_id WHERE r.deleted_at IS NULL AND d.deleted_at IS NULL
@@ -1590,7 +1593,7 @@ async function api(req, res, url) {
   if (m && method === 'GET') {
     const deal = await supplyDeal(Number(m[1]));
     const code = supplyAccess(deal);
-    if (code) return send(res, code, { error: code === 404 ? 'Объект не найден' : 'Нет доступа к снабжению этой сделки. Попросите подключить вас к объекту.' });
+    if (code) return send(res, code, { error: code === 404 ? 'Объект не найден' : code === 409 ? 'Снабжение доступно только для объектов с услугой «Монтаж».' : 'Нет доступа к снабжению этой сделки. Попросите подключить вас к объекту.' });
     return send(res, 200, supplyDetail(deal));
   }
   m = p.match(/^\/api\/deals\/(\d+)\/supply\/budget$/);
