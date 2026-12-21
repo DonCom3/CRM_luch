@@ -2370,13 +2370,15 @@ function initViewerSearch(root, body, ext) {
 }
 
 async function renderPdfViewer(body, viewUrl, search) {
-  await loadScript('/vendor/pdf.min.js');
-  if (!window.pdfjsLib) throw new Error('pdf.js не загрузился');
-  pdfjsLib.GlobalWorkerOptions.workerSrc =
-    '/vendor/pdf.worker.min.js';
+  /* PDF.js 6.x — ES module; worker также загружается локально с того же origin. */
+  const pdfjsLib = await import('/vendor/pdf.mjs');
+  pdfjsLib.GlobalWorkerOptions.workerSrc = '/vendor/pdf.worker.mjs';
   const r = await fetch(viewUrl);
   if (!r.ok) { const e = new Error('нет доступа'); e.access = true; throw e; }
-  const pdf = await pdfjsLib.getDocument({ data: await r.arrayBuffer() }).promise;
+  /* Defense in depth: отключаем eval даже в исправленной версии PDF.js. */
+  const pdf = await pdfjsLib.getDocument({
+    data: await r.arrayBuffer(), isEvalSupported: false
+  }).promise;
   body.innerHTML = '<div class="pdf-pages"></div>';
   const wrap = body.querySelector('.pdf-pages');
   const targetWidth = Math.max(300, Math.min(920, (body.clientWidth || 860) - 28));
