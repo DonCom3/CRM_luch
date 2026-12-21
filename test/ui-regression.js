@@ -4,6 +4,22 @@ const vm = require('node:vm');
 const assert = require('node:assert/strict');
 
 const app = fs.readFileSync(require.resolve('../public/app.js'), 'utf8');
+const styles = fs.readFileSync(require.resolve('../public/styles.css'), 'utf8');
+
+// Header layout must use explicit semantic groups, not fragile child positions.
+assert.match(app, /class="brand-lockup"[\s\S]{0,500}class="brand-copy"/,
+  'логотип и название собраны в отдельный бренд-блок');
+assert.match(app, /class="top-meta"[\s\S]{0,500}id="profile-btn"/,
+  'профиль пользователя отделён от управляющих кнопок');
+assert.match(app, /class="top-actions"[\s\S]{0,500}id="push-ui"[\s\S]{0,200}id="logout"/,
+  'анимация, уведомления и выход сгруппированы без наложения');
+assert.match(app, /data-anim-cycle/);
+assert.match(styles, /@media\(max-width:760px\)[\s\S]{0,2200}header\.top \.top-actions/,
+  'для мобильной ширины предусмотрена отдельная сетка управляющих кнопок');
+assert.match(styles, /@media\(max-width:380px\)[\s\S]{0,600}header\.top \.top-actions #push-ui/,
+  'на узком экране уведомления переносятся на отдельную строку');
+assert.doesNotMatch(styles, /header\.top>div:nth-child\(2\)|header\.top #push-ui\{grid-column:2;grid-row:2\}/,
+  'устранены хрупкие nth-child и конфликтующие старые позиции шапки');
 const start = app.indexOf('function bindDealTabNavigation(');
 assert.notEqual(start, -1, 'обработчик вкладок вынесен в отдельную тестируемую функцию');
 const end = app.indexOf('\n}', start);
