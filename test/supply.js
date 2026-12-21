@@ -65,6 +65,7 @@ async function subscribePush(who, name) {
     const clientId = r.data.id;
     r = await req('mgr', '/api/deals', { method: 'POST', body: { title: 'Мезонин тест',
       client_id: clientId, service: 'Монтаж', stage: 'work', amount: 1000000 } });
+    console.log('DEBUG manager deal create', r.status, JSON.stringify(r.data));
     assert(r.status === 201, 'объект создан менеджером');
     const dealId = r.data.id;
 
