@@ -139,6 +139,10 @@ function assert(cond, msg) { if (!cond) throw new Error('FAIL: ' + msg); console
     assert(r.status === 201, 'создана сделка для проверки прав участника'); const collabDealId = r.data.id;
     r = await req(`/api/deals/${collabDealId}/participants`, { method: 'POST', body: { login: 'Vilkov123' } });
     assert(r.status === 201 && Array.isArray(r.data.participants) && r.data.participants.some(x => x.login === 'Vilkov123'), 'менеджер добавлен участником сделки');
+    r = await req(`/api/deals/${collabDealId}/supply/requests`, { method: 'POST', body: {
+      title: 'Проблема на чужом объекте', submit: true,
+      items: [{ name: 'Тестовое оборудование', qty: 1, unit: 'шт', limit_price: 1000 }] } });
+    assert(r.status === 201, 'администратор создал ожидающую согласования заявку на объекте участника');
     r = await req('/api/deals', { method: 'POST', body: { title: 'Автосумма договора',
       service: 'Монтаж', amount: 30000, stage: 'proposal' } });
     assert(r.status === 201, 'сделка для проверки автосуммы создана'); const autoContractId = r.data.id;
@@ -252,6 +256,8 @@ function assert(cond, msg) { if (!cond) throw new Error('FAIL: ' + msg); console
     r = await req('/api/state');
     assert(!r.data.deals.some(d => d.id === dealId) && !r.data.clients.some(c => c.id === clientId)
       && !r.data.files.some(f => f.id === fileId), 'state manager не раскрывает чужие сделки, клиентов и файлы');
+    assert(!r.data.supply_signals.some(s => s.deal_id === collabDealId),
+      'менеджер не видит сигналы по чужому объекту даже если добавлен его участником');
     r = await req('/api/analytics');
     assert(r.status === 200 && r.data.debts.every(d => d.id !== dealId)
       && r.data.deadlines.every(d => d.id !== dealId), 'аналитика manager не раскрывает чужие суммы и сроки');
