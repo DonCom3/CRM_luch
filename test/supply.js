@@ -168,7 +168,8 @@ async function subscribePush(who, name) {
     r = await req('admin', `/api/supply/requests/${reqId}/action`, { method: 'POST', body: { action: 'approve_invoice' } });
     assert(r.status === 400 && r.data.error.includes('Перерасход') && r.data.overrun === 60000,
       'счёт выше бюджета на 60 000 ₽ — нужно отдельное подтверждение перерасхода');
-    const tomorrow = new Date(Date.now() + 864e5).toISOString().slice(0, 10);
+    const moscowToday = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Moscow' }).format(new Date());
+    const tomorrow = new Date(Date.parse(moscowToday + 'T00:00:00.000Z') + 864e5).toISOString().slice(0, 10);
     r = await req('admin', `/api/supply/requests/${reqId}/action`, { method: 'POST',
       body: { action: 'approve_invoice', confirm_overrun: true,
         payment_date: '2999-01-01', delivery_date: tomorrow } });
