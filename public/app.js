@@ -157,21 +157,14 @@ function render() {
       <span id="push-ui"></span>
       <button class="small" id="logout">Выйти</button>
     </header>
-    <div class="quick-actions">
-      <button class="primary" id="qa-client">+ Клиент</button>
-      <button class="primary" id="qa-deal">+ Объект</button>
-      <button class="primary" id="qa-task">+ Задача</button>
-      ${me.role === 'admin' ? '<button class="primary" id="qa-user">+ Пользователь</button>' : ''}
-      ${me.role === 'admin' ? '<a href="/api/backup" download style="flex:1;min-width:130px;text-decoration:none"><button class="primary" style="width:100%;height:100%">⬇ Резервная копия базы</button></a>' : ''}
-    </div>
-    <div class="stats">
+${tab === 'funnel' ? `<div class="stats">
       <div class="stat glass"><div class="v" data-anim-key="stat-active" data-anim-num="${active.length}">${active.length}</div><div class="l">объектов в работе</div></div>
       <div class="stat glass"><div class="v" data-anim-key="stat-funnel" data-anim-num="${funnelSum}" data-anim-fmt="money">${money(funnelSum)}</div><div class="l">сумма воронки</div></div>
       <div class="stat glass"><div class="v" data-anim-key="stat-debt" data-anim-num="${debt}" data-anim-fmt="money">${money(debt)}</div><div class="l">долги по договорам (срок наступил)</div></div>
       <div class="stat glass"><div class="v" data-anim-key="stat-stalled" data-anim-num="${stalled}">${stalled}</div><div class="l">зависших объектов</div></div>
       <div class="stat glass"><div class="v" data-anim-key="stat-tasks" data-anim-num="${tasksToday}">${tasksToday}</div><div class="l">задач на сегодня и просрочено</div></div>
       <div class="stat glass"><div class="v" data-anim-key="stat-alerts" data-anim-num="${alerts.length}">${alerts.length}</div><div class="l">сроки договоров и ТО требуют внимания</div></div>
-    </div>
+    </div>` : ''}
     ${(alerts.length || supplyAlerts.length) ? `<div class="list glass ${alertSig !== prevAlertSig ? 'signal-enter' : ''}" id="alert-banner" style="margin-bottom:12px;cursor:pointer;border-color:rgba(255,90,90,.7)">
       <b class="overdue">⚠ Требует внимания сегодня: ${alerts.length + supplyAlerts.length}</b>
       <span class="muted">— сроки договоров${toPending ? `, невыполненное ТО (${toPending})` : ''}${supplyAlerts.length ? `, снабжение: ${supplyAlerts.map(x => esc(x.text)).join('; ')}` : ''}. Нажмите, чтобы открыть аналитику.</span></div>` : ''}
@@ -180,10 +173,6 @@ function render() {
       .map(([k,l,ic]) => `<button data-tab="${k}" class="${tab===k?'active':''}"><span class="ic">${ic}</span>${l}${k==='chats' ? '<span class="tab-badge" id="chats-badge" hidden></span>' : ''}</button>`).join('')}</nav>
     <div id="view"></div>
   </div>`;
-  $('#qa-client').onclick = () => clientForm();
-  $('#qa-deal').onclick = () => dealForm();
-  $('#qa-task').onclick = () => taskForm();
-  const qaUser = $('#qa-user'); if (qaUser) qaUser.onclick = () => { tab = 'users'; render(); };
   $('#logout').onclick = async () => { await api('/api/logout', { method:'POST' }); me = null; renderAuth(); };
   const banner = $('#alert-banner');
   if (banner) banner.onclick = () => { tab = 'analytics'; render(); };
