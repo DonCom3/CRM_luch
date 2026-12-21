@@ -1228,7 +1228,7 @@ function supplyRequestHtml(deal, data, req) {
     btns.push(`<button class="small primary" data-approve-invoice="${req.id}">Согласовать счёт</button>`);
   if (req.status === 'to_pay')
     btns.push(`<button class="small primary" data-supply-action="mark_paid" data-req="${req.id}">Отметить оплачено</button>`);
-  if (['paid','to_pay'].includes(req.status))
+  if (req.status === 'paid')
     btns.push(`<button class="small" data-supply-action="mark_delivery" data-req="${req.id}">Доставка</button>`);
   if (['delivery','paid'].includes(req.status))
     btns.push(`<button class="small primary" data-supply-action="mark_received" data-req="${req.id}">Принято на объекте</button>`);
