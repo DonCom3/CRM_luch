@@ -416,7 +416,8 @@ function viewSales() {
   const active = leads.filter(l => !['won','lost'].includes(l.stage));
   const potential = active.reduce((sum,l) => sum + Number(l.estimated_amount || 0), 0);
   $('#view').innerHTML = `
-    <div class="section-intro"><div><h2>Воронка продаж</h2><p>От первого контакта до подписанного договора. После заключения сделка передаётся в объекты.</p></div><button class="primary" id="new-lead">+ Новая продажа</button></div>
+    <div class="section-intro"><div><h2>Воронка продаж</h2><p>Сначала карточка клиента, затем первое касание, потребность, встреча, КП и переговоры. После подписания договора продажа автоматически становится объектом.</p></div><button class="primary" id="new-lead" ${S.clients.length ? '' : 'disabled title="Сначала создайте карточку клиента"'}>+ Новая продажа</button></div>
+    ${!S.clients.length ? '<div class="list glass empty-guidance"><b>Начните с карточки клиента</b><p class="muted">Добавьте заказчика и его контакты. Затем откройте карточку клиента и создайте первую продажу.</p><button class="primary" id="sales-create-client">Создать клиента</button></div>' : ''}
     <div class="sales-summary">
       <div class="stat glass"><div class="v">${active.length}</div><div class="l">активных продаж</div></div>
       <div class="stat glass"><div class="v">${money(potential)}</div><div class="l">потенциал продаж</div></div>
@@ -435,7 +436,8 @@ function viewSales() {
           ${l.converted_deal_id?`<span class="badge">Объект №${l.converted_deal_id}</span>`:''}
         </button>`).join('') || '<div class="muted">Пока пусто</div>'}</div>`;
     }).join('')}</div>`;
-  $('#new-lead').onclick = () => leadForm();
+  $('#new-lead').onclick = () => { if (S.clients.length) leadForm(); };
+  const createClient = $('#sales-create-client'); if (createClient) createClient.onclick = () => { tab = 'clients'; render(); clientForm(); };
   document.querySelectorAll('[data-sales-stage]').forEach(b=>b.onclick=()=>{salesMobileStage=b.dataset.salesStage;viewSales();});
   document.querySelectorAll('[data-lead]').forEach(b=>b.onclick=()=>leadCard(Number(b.dataset.lead)));
 }
@@ -1413,7 +1415,7 @@ async function viewSupply(force = false) {
 
 function viewClients() {
   const q=clientQuery.toLowerCase(), list=S.clients.filter(c=>!q||[c.name,c.contact,c.phone,c.email].join(' ').toLowerCase().includes(q));
-  $('#view').innerHTML=`<div class="section-intro"><div><h2>Клиенты</h2><p>Единая карточка заказчика: контакты, продажи и объекты.</p></div><button class="primary" id="new-client">+ Новый клиент</button></div>
+  $('#view').innerHTML=`<div class="section-intro"><div><h2>Клиенты</h2><p>Создайте карточку заказчика один раз. Все обращения, продажи и заключённые объекты будут связаны с ней.</p></div><button class="primary" id="new-client">+ Новый клиент</button></div>
     <div class="toolbar"><input id="c-q" placeholder="Поиск по названию, контакту, телефону…" value="${esc(clientQuery)}" style="min-width:280px"></div>
     <div class="list glass">${list.map(c=>{const ls=(S.leads||[]).filter(l=>l.client_id===c.id),ds=S.deals.filter(d=>d.client_id===c.id);return `<button type="button" class="row client-row" data-c-open="${c.id}">
       <span class="client-main"><b>${esc(c.name)}</b><span class="muted">${esc(c.contact)} · ${esc(c.phone)} · ${esc(c.email)}</span>${c.note?`<span class="muted">${esc(c.note)}</span>`:''}</span>
