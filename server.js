@@ -1584,6 +1584,9 @@ async function api(req, res, url) {
       VALUES(?,?,?,?,?,?,?,?,?,?)`).run(deal.id, category, name, amount, status, user.login, approvedBy, status === 'approved' ? stamp : null, stamp, stamp);
     audit(user.login, 'create', 'deal_cost_item', Number(result.lastInsertRowid),
       `Расход «${name}» по объекту «${deal.title}»: ${amount.toLocaleString('ru-RU')} ₽ (${status})`);
+    db.prepare('INSERT INTO deal_events(deal_id,kind,text,created_by,created_at) VALUES(?,?,?,?,?)')
+      .run(deal.id, 'comment', `Плановый расход «${name}»: ${amount.toLocaleString('ru-RU')} ₽ — ${status === 'pending' ? 'ожидает согласования' : 'учтён'}.`, user.login, stamp);
+    db.prepare('UPDATE deals SET updated_at=?, updated_by=? WHERE id=?').run(stamp, user.login, deal.id);
     if (status === 'pending') push.notifyAsync(recipients({ admins: adminLogins() }, user.login),
       { title: deal.title, body: `Кэш-аут ${amount.toLocaleString('ru-RU')} ₽ ожидает согласования · ${user.login}`, url: `/?deal=${deal.id}`, tag: `cashout-${result.lastInsertRowid}` });
     return send(res, 201, { financials: dealFinancials(deal), id: Number(result.lastInsertRowid) });
@@ -1604,6 +1607,7 @@ async function api(req, res, url) {
       `Кэш-аут «${item.name}» по объекту «${deal.title}»: ${status === 'approved' ? 'согласован' : 'отклонён'}`);
     db.prepare('INSERT INTO deal_events(deal_id,kind,text,created_by,created_at) VALUES(?,?,?,?,?)')
       .run(deal.id, 'comment', `Кэш-аут «${item.name}» на ${item.planned_amount.toLocaleString('ru-RU')} ₽ ${status === 'approved' ? 'согласован' : 'отклонён'} администратором.`, user.login, now());
+    db.prepare('UPDATE deals SET updated_at=?, updated_by=? WHERE id=?').run(now(), user.login, deal.id);
     return send(res, 200, { ok: true, financials: dealFinancials(deal) });
   }
   m = p.match(/^\/api\/deal-costs\/(\d+)$/);
