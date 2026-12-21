@@ -61,6 +61,8 @@ function assert(cond, msg) { if (!cond) throw new Error('FAIL: ' + msg); console
     const backup = await fetch(base + '/api/backup', { headers: { Cookie: cookie } });
     const backupBytes = Buffer.from(await backup.arrayBuffer());
     assert(backup.status === 200 && backup.headers.get('content-type') === 'application/octet-stream'
+      && (backup.headers.get('cache-control') || '').includes('no-store')
+      && backup.headers.get('x-content-type-options') === 'nosniff'
       && backupBytes.subarray(0, 16).toString() === 'SQLite format 3\\0' && backupBytes.length > 1000,
       'администратор скачивает полноценную резервную копию SQLite');
     r = await req('/api/me', { method: 'PUT', body: {
