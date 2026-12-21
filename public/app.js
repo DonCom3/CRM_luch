@@ -479,7 +479,7 @@ async function leadCard(id) {
       ${l.address?'<div>Адрес: '+esc(l.address)+'</div>':''}${l.area?'<div>Площадь: '+Number(l.area).toLocaleString('ru-RU')+' м²</div>':''}
       <div>Следующий шаг: ${l.next_step?esc(l.next_step):'<span class="overdue">не задан</span>'}${l.next_step_date?' · '+esc(l.next_step_date):''}</div>
       ${l.notes?'<div>Заметки: '+esc(l.notes)+'</div>':''}${l.lost_reason?'<div>Причина отказа: '+esc(l.lost_reason)+'</div>':''}</div>
-    ${!l.converted_deal_id&&l.stage!=='lost'?`<div class="grid2" style="margin-top:12px">${field('Сумма подписанного договора, ₽',inp('lead-contract-amount',l.estimated_amount||'','number','min="0.01" step="0.01"'))}</div><div class="err" id="lead-convert-error"></div>`:''}
+    ${!l.converted_deal_id&&l.stage==='negotiation'?`<div class="grid2" style="margin-top:12px">${field('Сумма подписанного договора, ₽',inp('lead-contract-amount',l.estimated_amount||'','number','min="0.01" step="0.01"'))}</div><div class="err" id="lead-convert-error"></div>`:''}
     <h3 class="sec">История контактов и этапов</h3>
     <div class="row lead-activity-form">
       <select id="lead-event-kind" aria-label="Тип активности"><option value="call">Звонок</option><option value="meeting">Встреча</option><option value="comment">Комментарий</option></select>
