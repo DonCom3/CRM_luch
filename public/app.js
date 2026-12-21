@@ -1627,7 +1627,7 @@ async function viewAnalytics() {
   prevSignalSig = signalSig;
   document.querySelectorAll('[data-period]').forEach(b => b.onclick = () => { analyticsPeriod = b.dataset.period; viewAnalytics(); });
   document.querySelectorAll('[data-signal-deal]').forEach(el => {
-    const open = () => dealCard(Number(el.dataset.signalDeal));
+    const open = () => { dealTab = 'object'; dealCard(Number(el.dataset.signalDeal)); };
     el.onclick = open;
     el.onkeydown = event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); open(); } };
   });
