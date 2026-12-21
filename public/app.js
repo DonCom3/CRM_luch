@@ -2,6 +2,15 @@
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money = n => (Number(n)||0).toLocaleString('ru-RU') + ' ₽';
+/* Даты интерфейса и графиков привязаны к календарю Москвы, а не к UTC устройства. */
+const localDateKey = (date = new Date()) => {
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Moscow',
+    year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(date);
+  const v = Object.fromEntries(parts.map(x => [x.type, x.value]));
+  return `${v.year}-${v.month}-${v.day}`;
+};
+const addDateDays = (dateKey, days) =>
+  new Date(Date.parse(`${dateKey}T00:00:00.000Z`) + days * 864e5).toISOString().slice(0,10);
 const STAGE_LABELS = { new:'Новая заявка', survey:'Обследование', proposal:'КП и смета', contract:'Договор',
   work:'Работы', done:'Сдан в МЧС', refusal:'Отказ' };
 const DOC_LABELS = { plan:'План объекта', photo:'Фото', proposal:'КП', contract:'Договор', acts:'Акты' };
@@ -116,7 +125,7 @@ function render() {
   const funnelSum = active.reduce((s,d) => s + (d.amount||0), 0);
   const debt = S.deals.filter(d => d.stage !== 'refusal').reduce((s,d) => s + d.debt, 0);
   const stalled = S.deals.filter(d => d.stalled).length;
-  const todayStr = new Date().toISOString().slice(0,10);
+  const todayStr = localDateKey();
   const tasksToday = S.tasks.filter(t => !t.done && t.due_date && t.due_date <= todayStr).length;
   const alerts = S.deals.filter(d => d.deadline_alert || d.to_pending);
   const supplyAlerts = S.supply_signals || [];
@@ -562,7 +571,7 @@ async function dealCard(id) {
   const nextBtn = $('#d-next');
   if (nextBtn) nextBtn.onclick = async () => {
     if (!confirm(`Создать отдельную сделку на ${nextSvc[1]} по этому объекту? Клиент, адрес и площадь подтянутся, останется указать сумму и предложить клиенту.`)) return;
-    const dt = new Date(Date.now() + 7*864e5).toISOString().slice(0,10);
+    const dt = addDateDays(localDateKey(), 7);
     try { await api('/api/deals', { method:'POST', body:{ title: d.title + ' — ' + nextSvc[0], client_id: d.client_id,
       stage:'new', service:nextSvc[0], address:d.address, area:d.area, source:d.source,
       next_step:`Предложить ${nextSvc[1]} после ${nextSvc[2]}`, next_step_date:dt } });
@@ -1032,8 +1041,11 @@ async function initSupply(deal) {
     dealTab = 'supply'; dealCard(deal.id);
   });
   box.querySelectorAll('[data-approve-invoice]').forEach(b => b.onclick = () => {
-    const payment_date = prompt('Плановая дата оплаты (ГГГГ-ММ-ДД), можно пусто:', new Date().toISOString().slice(0, 10)) || '';
-    const delivery_date = prompt('Плановая дата доставки (ГГГГ-ММ-ДД), можно пусто:', '') || '';
+    const paymentInput = prompt('Плановая дата оплаты (ГГГГ-ММ-ДД), можно пусто:', localDateKey());
+    if (paymentInput === null) return;
+    const deliveryInput = prompt('Плановая дата доставки (ГГГГ-ММ-ДД), можно пусто:', '');
+    if (deliveryInput === null) return;
+    const payment_date = paymentInput.trim(), delivery_date = deliveryInput.trim();
     supplyAction(Number(b.dataset.approveInvoice), { action: 'approve_invoice', payment_date, delivery_date }, deal.id);
   });
   box.querySelectorAll('[data-supply-file]').forEach(el => el.onclick = e => {
@@ -1211,7 +1223,7 @@ function taskForm() {
   };
 }
 function viewTasks() {
-  const todayStr = new Date().toISOString().slice(0,10);
+  const todayStr = localDateKey();
   $('#view').innerHTML = `<div class="toolbar"><button class="primary" id="new-task">+ Новая задача</button></div>
     <div class="list glass">${S.tasks.map(t => `<div class="row">
       <input type="checkbox" data-t-done="${t.id}" ${t.done?'checked':''} style="width:auto">
@@ -1247,7 +1259,7 @@ async function viewAnalytics() {
   const debtSum = S.deals.reduce((s, d) => s + (d.debt || 0), 0);
   const receivable = S.deals.reduce((s, d) => s + Math.max(0, (d.unpaid || 0) - (d.debt || 0)), 0);
   const stalled = S.deals.filter(d => d.stalled);
-  const todayStr = now.toISOString().slice(0, 10);
+  const todayStr = localDateKey(now);
   const tasksToday = S.tasks.filter(t => !t.done && t.due_date && t.due_date <= todayStr).length;
   const signals = [];
   for (const d of (a.deadlines || [])) signals.push({ tone: d.alert === 'overdue' ? 'red' : 'gold',
@@ -1292,11 +1304,12 @@ async function viewAnalytics() {
 
   /* Деньги по месяцам заключения договоров, последние 6 месяцев */
   const months = [];
+  const [moscowYear, moscowMonth] = localDateKey(now).split('-').map(Number);
   for (let i = 5; i >= 0; i--) {
-    const dt = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    const dt = new Date(Date.UTC(moscowYear, moscowMonth - 1 - i, 1));
     const key = dt.toISOString().slice(0, 7);
     const ds = S.deals.filter(d => (d.contract_date || '').startsWith(key));
-    months.push({ label: dt.toLocaleDateString('ru-RU', { month: 'short' }),
+    months.push({ label: dt.toLocaleDateString('ru-RU', { month: 'short', timeZone: 'UTC' }),
       sum: ds.reduce((s, d) => s + (d.contract_amount || 0), 0),
       paid: ds.reduce((s, d) => s + (d.paid || 0), 0) });
   }
