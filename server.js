@@ -276,17 +276,93 @@ function calculateDealProfit({ contractAmount, contractDate, stage, supplyCost, 
     margin_percent: contractReady && contract > 0 ? profit / contract * 100 : null,
     pending_cash_out: pendingCashOut };
 }
+/* Снабжение для плановой прибыли:
+   - выбранный поставщик учитывается уже на этапе invoice_pending (счёт выбран, ждёт admin);
+   - до выбора поставщика берём сметную оценку активной заявки;
+   - позиции бюджета, ещё не попавшие ни в одну активную заявку, тоже остаются в плане;
+   - черновики/отклонённые заявки и невыбранные предложения не учитываются.
+   Связанные строки предложения сопоставляются с позициями заявки, чтобы не удваивать смету. */
+function calculateSupplyCost({ budgetItems = [], requests = [] } = {}) {
+  const activeStatuses = new Set(['pending','approved','rfq','competitive',
+    'invoice_pending','to_pay','paid','delivery','received']);
+  const selectedStatuses = new Set(['invoice_pending','to_pay','paid','delivery','received']);
+  const budgetById = new Map(budgetItems.map(x => [Number(x.id), x]));
+  const referencedBudgetIds = new Set();
+  let selectedOffers = 0, requestEstimates = 0, unrequestedBudget = 0;
+
+  for (const request of requests) {
+    if (!activeStatuses.has(request.status)) continue;
+    const items = request.items || [];
+    const selected = selectedStatuses.has(request.status) && request.selected_offer
+      && Number(request.selected_offer.id) === Number(request.selected_offer_id)
+      ? request.selected_offer : null;
+
+    for (const item of items) {
+      if (item.budget_item_id) referencedBudgetIds.add(Number(item.budget_item_id));
+    }
+
+    if (selected) {
+      const offerItems = selected.items || [];
+      const hasRequestLinks = offerItems.some(x => Number(x.request_item_id) > 0);
+      const matchedRequestItems = new Set();
+      for (const offerItem of offerItems) {
+        selectedOffers += Math.max(0, Number(offerItem.qty) || 0) * Math.max(0, Number(offerItem.price) || 0);
+        if (offerItem.request_item_id) matchedRequestItems.add(Number(offerItem.request_item_id));
+      }
+      selectedOffers += Math.max(0, Number(selected.delivery_cost) || 0);
+      /* Старые предложения без request_item_id считаем полным комплектом заявки. */
+      if (!hasRequestLinks) for (const item of items) matchedRequestItems.add(Number(item.id));
+      for (const item of items) {
+        if (matchedRequestItems.has(Number(item.id))) continue;
+        const budgetItem = budgetById.get(Number(item.budget_item_id));
+        const unitPrice = Number(item.limit_price) > 0 ? Number(item.limit_price)
+          : Number(budgetItem && budgetItem.limit_price) || 0;
+        requestEstimates += Math.max(0, Number(item.qty) || 0) * Math.max(0, unitPrice);
+      }
+    } else {
+      for (const item of items) {
+        const budgetItem = budgetById.get(Number(item.budget_item_id));
+        const unitPrice = Number(item.limit_price) > 0 ? Number(item.limit_price)
+          : Number(budgetItem && budgetItem.limit_price) || 0;
+        requestEstimates += Math.max(0, Number(item.qty) || 0) * Math.max(0, unitPrice);
+      }
+    }
+  }
+
+  for (const item of budgetItems) {
+    if (referencedBudgetIds.has(Number(item.id))) continue;
+    unrequestedBudget += Math.max(0, Number(item.qty) || 0) * Math.max(0, Number(item.limit_price) || 0);
+  }
+  return {
+    total: selectedOffers + requestEstimates + unrequestedBudget,
+    selected_offers: selectedOffers,
+    request_estimates: requestEstimates,
+    unrequested_budget: unrequestedBudget
+  };
+}
+
 function dealFinancials(deal) {
   const contractAmount = (deal.contract_amount || 0) > 0 ? deal.contract_amount
     : (['contract','work','done'].includes(deal.stage) ? (deal.amount || 0) : 0);
-  const supply = db.prepare(`SELECT COALESCE(SUM(
-      (SELECT COALESCE(SUM(i.qty*i.price),0) FROM supply_offer_items i WHERE i.offer_id=o.id) + COALESCE(o.delivery_cost,0)
-    ),0) AS total
-    FROM supply_requests r JOIN supply_offers o ON o.id=r.selected_offer_id AND o.deleted_at IS NULL
-    WHERE r.deal_id=? AND r.deleted_at IS NULL AND r.status IN ('to_pay','paid','delivery','received')`).get(deal.id).total;
+  const budgetItems = db.prepare('SELECT * FROM deal_budget_items WHERE deal_id=? AND deleted_at IS NULL ORDER BY id').all(deal.id);
+  const activeStatuses = ['pending','approved','rfq','competitive','invoice_pending','to_pay','paid','delivery','received'];
+  const requests = db.prepare(`SELECT * FROM supply_requests WHERE deal_id=? AND deleted_at IS NULL
+    AND status IN (${activeStatuses.map(() => '?').join(',')}) ORDER BY id`).all(deal.id, ...activeStatuses)
+    .map(request => {
+      const items = db.prepare('SELECT * FROM supply_request_items WHERE request_id=? ORDER BY id').all(request.id);
+      let selected_offer = null;
+      if (request.selected_offer_id) {
+        const offer = db.prepare('SELECT * FROM supply_offers WHERE id=? AND request_id=? AND deleted_at IS NULL')
+          .get(request.selected_offer_id, request.id);
+        if (offer) selected_offer = { ...offer,
+          items: db.prepare('SELECT * FROM supply_offer_items WHERE offer_id=? ORDER BY id').all(offer.id) };
+      }
+      return { ...request, items, selected_offer };
+    });
+  const supply = calculateSupplyCost({ budgetItems, requests });
   const items = db.prepare('SELECT * FROM deal_cost_items WHERE deal_id=? AND deleted_at IS NULL ORDER BY id').all(deal.id);
   return { ...calculateDealProfit({ contractAmount, contractDate: deal.contract_date, stage: deal.stage,
-      supplyCost: supply, costItems: items }), cost_items: items };
+      supplyCost: supply.total, costItems: items }), equipment_breakdown: supply, cost_items: items };
 }
 function dealRow(d) {
   const docs = {};
