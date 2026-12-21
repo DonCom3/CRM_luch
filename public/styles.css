@@ -1440,3 +1440,7 @@ header.top input:focus-visible{outline:2px solid #b18b3b;outline-offset:2px}
 }
 html[data-anim="off"] .anim-track,
 html[data-anim="off"] .anim-track:after{transition:none!important}
+
+.empty-guidance{margin:0 0 14px;padding:14px 16px}
+.empty-guidance>p{margin:5px 0 12px;line-height:1.45}
+.empty-guidance>button{min-height:38px}
