@@ -1447,6 +1447,9 @@ async function api(req, res, url) {
     if (!isInstallationService(deal.service)) return 409;
     return 0;
   };
+  const supplyAccessMessage = code => code === 409
+    ? 'Снабжение доступно только для объектов с услугой «Монтаж».'
+    : 'Нет доступа к снабжению этой сделки';
   const supplyEvent = (deal, text) => {
     db.prepare('INSERT INTO deal_events(deal_id,kind,text,created_by,created_at) VALUES(?,?,?,?,?)')
       .run(deal.id, 'comment', text, user.login, now());
@@ -1600,7 +1603,7 @@ async function api(req, res, url) {
   if (m && method === 'PUT') {
     const deal = await supplyDeal(Number(m[1]));
     const code = supplyAccess(deal);
-    if (code) return send(res, code, { error: 'Нет доступа к снабжению этой сделки' });
+    if (code) return send(res, code, { error: supplyAccessMessage(code) });
     if (!(user.role === 'admin' || deal.created_by === user.login))
       return send(res, 403, { error: 'Бюджет объекта меняет администратор или создатель сделки' });
     const b = await readBody(req);
@@ -1614,7 +1617,7 @@ async function api(req, res, url) {
   if (m && method === 'POST') {
     const deal = await supplyDeal(Number(m[1]));
     const code = supplyAccess(deal);
-    if (code) return send(res, code, { error: 'Нет доступа к снабжению этой сделки' });
+    if (code) return send(res, code, { error: supplyAccessMessage(code) });
     if (!(user.role === 'admin' || deal.created_by === user.login))
       return send(res, 403, { error: 'Бюджет и смету может изменять только администратор или создатель сделки' });
     const b = await readBody(req);
@@ -1637,7 +1640,7 @@ async function api(req, res, url) {
     if (!item) return send(res, 404, { error: 'Позиция бюджета не найдена' });
     const deal = await supplyDeal(item.deal_id);
     const code = supplyAccess(deal);
-    if (code) return send(res, code, { error: 'Нет доступа к снабжению этой сделки' });
+    if (code) return send(res, code, { error: supplyAccessMessage(code) });
     if (!(user.role === 'admin' || deal.created_by === user.login))
       return send(res, 403, { error: 'Бюджет и смету может изменять только администратор или создатель сделки' });
     if (method === 'DELETE') {
@@ -1659,7 +1662,7 @@ async function api(req, res, url) {
   if (m && method === 'POST') {
     const deal = await supplyDeal(Number(m[1]));
     const code = supplyAccess(deal);
-    if (code) return send(res, code, { error: 'Нет доступа к снабжению этой сделки' });
+    if (code) return send(res, code, { error: supplyAccessMessage(code) });
     const b = await readBody(req);
     const v = cleanSupplyItems(b.items);
     if (v.error) return send(res, 400, { error: v.error });
@@ -1695,7 +1698,7 @@ async function api(req, res, url) {
     if (!reqRow) return send(res, 404, { error: 'Заявка не найдена' });
     const deal = await supplyDeal(reqRow.deal_id);
     const code = supplyAccess(deal);
-    if (code) return send(res, code, { error: 'Нет доступа к снабжению этой сделки' });
+    if (code) return send(res, code, { error: supplyAccessMessage(code) });
     if (!['draft','rejected'].includes(reqRow.status))
       return send(res, 400, { error: 'Редактировать можно только черновик или отклонённую заявку' });
     const b = await readBody(req);
@@ -1720,7 +1723,7 @@ async function api(req, res, url) {
     if (!reqRow) return send(res, 404, { error: 'Заявка не найдена' });
     const deal = await supplyDeal(reqRow.deal_id);
     const code = supplyAccess(deal);
-    if (code) return send(res, code, { error: 'Нет доступа к снабжению этой сделки' });
+    if (code) return send(res, code, { error: supplyAccessMessage(code) });
     if (!['approved','rfq','competitive'].includes(reqRow.status))
       return send(res, 400, { error: 'Предложения поставщиков добавляют после согласования заявки' });
     const b = await readBody(req, 16e6);
@@ -1769,7 +1772,7 @@ async function api(req, res, url) {
     if (!offer) return send(res, 404, { error: 'Предложение не найдено' });
     const deal = await supplyDeal(offer.deal_id);
     const code = supplyAccess(deal);
-    if (code) return send(res, code, { error: 'Нет доступа к снабжению этой сделки' });
+    if (code) return send(res, code, { error: supplyAccessMessage(code) });
     if (!['approved','rfq','competitive'].includes(offer.req_status))
       return send(res, 400, { error: 'Нельзя удалить предложение после выбора поставщика' });
     db.prepare('UPDATE supply_offers SET deleted_at=? WHERE id=?').run(now(), offer.id);
@@ -1783,7 +1786,7 @@ async function api(req, res, url) {
     if (!reqRow) return send(res, 404, { error: 'Заявка не найдена' });
     const deal = await supplyDeal(reqRow.deal_id);
     const code = supplyAccess(deal);
-    if (code) return send(res, code, { error: 'Нет доступа к снабжению этой сделки' });
+    if (code) return send(res, code, { error: supplyAccessMessage(code) });
     const b = await readBody(req);
     const action = str(b.action, 40);
     const setStatus = (status, extra = '', params = []) =>
