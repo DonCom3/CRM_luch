@@ -86,6 +86,14 @@ function assert(cond, msg) { if (!cond) throw new Error('FAIL: ' + msg); console
     const mezzanineState = r.data.deals.find(d => d.id === mezzanine.id);
     assert(mezzanineState.contract_amount === 1150000 && mezzanineState.unpaid === 0 && mezzanineState.debt === 0,
       'сумма договора подставлена, аванс и оплата вместе уменьшают остаток до нуля');
+    const moscowParts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Moscow',
+      year: 'numeric', month: '2-digit' }).formatToParts(new Date());
+    const moscowValues = Object.fromEntries(moscowParts.map(x => [x.type, x.value]));
+    const moscowYear = Number(moscowValues.year), moscowMonth = Number(moscowValues.month);
+    const expectedMonth = `${moscowYear}-${String(moscowMonth).padStart(2, '0')}`;
+    const expectedMonthEnd = new Date(Date.UTC(moscowYear, moscowMonth, 0)).toISOString().slice(0, 10);
+    assert(mezzanineState.cur_month === expectedMonth && mezzanineState.to_month_end === expectedMonthEnd,
+      'месяц и конец месяца рассчитываются по календарю Москвы без сдвига UTC');
     r = await req('/api/clients', { method: 'POST', body: { name: 'Клиент участник теста', phone: '+7 900 000-00-01' } });
     assert(r.status === 201, 'создан клиент для теста участника'); const collabClientId = r.data.id;
     r = await req('/api/deals', { method: 'POST', body: { title: 'Сделка с участником',
