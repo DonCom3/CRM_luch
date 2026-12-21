@@ -676,9 +676,11 @@ async function dealCard(id) {
     </div>`, 'deal-modal');
   $('#d-close').onclick = closeModal;
   const dealLayout = $('.deal-layout');
-  dealLayout?.querySelectorAll('[data-dealtab]').forEach(b => b.onclick = () => {
+  // Панель вкладок — сосед deal-layout, поэтому искать кнопки внутри dealLayout нельзя.
+  const dealTabs = $('.deal-tabs');
+  dealTabs?.querySelectorAll('[data-dealtab]').forEach(b => b.onclick = () => {
     dealTab = b.dataset.dealtab;
-    dealLayout.querySelectorAll('[data-dealtab]').forEach(x => x.classList.toggle('active', x === b));
+    dealTabs.querySelectorAll('[data-dealtab]').forEach(x => x.classList.toggle('active', x === b));
     dealLayout.dataset.active = dealTab;
     dealLayout.querySelectorAll('[data-pane]').forEach(pane => {
       pane.hidden = pane.dataset.pane !== dealTab;
