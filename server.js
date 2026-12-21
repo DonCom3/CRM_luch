@@ -1595,14 +1595,19 @@ const server = http.createServer(async (req, res) => {
       return send(res, 404, 'Не найдено', 'text/plain; charset=utf-8');
     const ext = path.extname(full).toLowerCase();
     const isKp = url.pathname === '/kp-generator.html';
+    const nonce = ext === '.html' && !isKp ? crypto.randomBytes(18).toString('base64') : '';
     const headers = { 'Content-Type': MIME[ext] || 'application/octet-stream',
       'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY',
       'Referrer-Policy': 'same-origin', 'Cache-Control': 'no-cache' };
     if (ext === '.html') headers['Content-Security-Policy'] = isKp
       ? "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; script-src 'self' 'unsafe-inline' https://cdn.sheetjs.com; connect-src 'self'; font-src 'self' data: https://fonts.gstatic.com https:; frame-src 'self' blob:; worker-src 'self' blob: https://cdnjs.cloudflare.com"
-      : "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' https://cdn.sheetjs.com; connect-src 'self'; font-src 'self' data:; frame-src 'self' blob:; worker-src 'self' blob:";
+      : `default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'nonce-${nonce}' https://cdn.sheetjs.com; connect-src 'self'; font-src 'self' data:; frame-src 'self' blob:; worker-src 'self' blob:`;
     if (COOKIE_SECURE) headers['Strict-Transport-Security'] = 'max-age=31536000; includeSubDomains';
     res.writeHead(200, headers);
+    if (ext === '.html' && !isKp) {
+      const html = fs.readFileSync(full, 'utf8').replaceAll('__CSP_NONCE__', nonce);
+      return res.end(html);
+    }
     fs.createReadStream(full).pipe(res);
   } catch (e) {
     console.error(e);
