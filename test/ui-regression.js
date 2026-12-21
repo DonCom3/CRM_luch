@@ -5,15 +5,30 @@ const assert = require('node:assert/strict');
 
 const app = fs.readFileSync(require.resolve('../public/app.js'), 'utf8');
 const styles = fs.readFileSync(require.resolve('../public/styles.css'), 'utf8');
+const server = fs.readFileSync(require.resolve('../server.js'), 'utf8');
 
 // Header layout must use explicit semantic groups, not fragile child positions.
 assert.match(app, /class="brand-lockup"[\s\S]{0,500}class="brand-copy"/,
   'логотип и название собраны в отдельный бренд-блок');
+assert.match(app, /<button type="button" class="user-chip" id="profile-btn"/,
+  'профиль использует нативную кнопку');
 assert.match(app, /class="top-meta"[\s\S]{0,500}id="profile-btn"/,
   'профиль пользователя отделён от управляющих кнопок');
 assert.match(app, /class="top-actions"[\s\S]{0,500}id="push-ui"[\s\S]{0,200}id="logout"/,
   'анимация, уведомления и выход сгруппированы без наложения');
-assert.match(app, /data-anim-cycle/);
+assert.match(app, /type="checkbox" role="switch" data-anim-toggle/,
+  'переключатель анимации — доступный on/off switch');
+assert.match(app, /input\.onchange = \(\) => applyAnimMode\(input\.checked \? 'on' : 'off'\)/,
+  'переключатель реально меняет режим анимации');
+assert.match(styles, /html:not\(\[data-anim="on"\]\)[\s\S]{0,220}animation-duration:\.01ms!important/,
+  'пользователь может вручную включить анимацию даже при системном reduced-motion');
+assert.match(styles, /html\[data-anim="off"\][\s\S]{0,220}transition:none!important/,
+  'выключение отключает CSS-анимации и переходы');
+assert.match(app, /\['sales','Продажи'\][\s\S]{0,80}\['funnel','Объекты'\]/,
+  'продажи и исполнение объектов разведены в навигации');
+assert.match(app, /function viewSales\(\)[\s\S]{0,700}Воронка продаж/);
+assert.match(app, /function leadCard\(id\)[\s\S]{0,3000}lead-convert/);
+assert.ok(app.includes("api('/api/leads/'+id+'/convert'"), 'кнопка заключения сделки вызывает конвертацию продажи в объект');
 assert.match(styles, /@media\(max-width:760px\)[\s\S]{0,2200}header\.top \.top-actions/,
   'для мобильной ширины предусмотрена отдельная сетка управляющих кнопок');
 assert.match(styles, /@media\(max-width:380px\)[\s\S]{0,600}header\.top \.top-actions #push-ui/,
@@ -69,9 +84,76 @@ assert.match(app, /bindDealTabNavigation\(dealTabs, dealLayout\)/,
   'карточка передаёт в обработчик отдельную панель вкладок и контейнер панелей');
 assert.match(app, /const dealTabs = \$\('\.deal-tabs'\);/,
   'кнопки ищутся в .deal-tabs, а не внутри .deal-layout');
-assert.match(app, /document\.querySelectorAll\('\[data-deal\]'\)\.forEach\(c => c\.onclick = \(\) => dealCard\(Number\(c\.dataset\.deal\)\)\)/,
-  'нажатие на карточку воронки открывает объект');
+assert.match(app, /document\.querySelectorAll\('\[data-deal\]'\)\.forEach\(b=>b\.onclick=\(\)=>dealCard\(Number\(b\.dataset\.deal\)\)\)/,
+  'нажатие на карточку воронки объектов открывает объект');
+const objectStart = app.indexOf('function viewFunnel() {');
+const objectEnd = app.indexOf('let modalCloseTimer', objectStart);
+const objectView = app.slice(objectStart, objectEnd);
+assert.doesNotMatch(objectView, /data-stage-quick|data-drop-stage|draggable=/,
+  'в объектной воронке нет двух параллельных способов менять стадию');
+assert.doesNotMatch(app, /id="d-service"|data-c-service|data-c-edit=|data-c-del=|id="new-deal"/,
+  'удалены дублирующие быстрые кнопки изменения услуги, клиента и создания объекта');
+assert.match(app, /id="lead-event-add"/, 'в истории продажи можно фиксировать звонки, встречи и комментарии');
+assert.match(app, /id="cc-new-sale"/, 'новая продажа создаётся из единой карточки клиента');
+assert.match(app, /id="cc-edit"/, 'редактирование клиента доступно в его карточке');
+assert.match(app, /id="cc-delete"/, 'удаление клиента доступно в его карточке');
 assert.doesNotMatch(app, /dealLayout\?\.querySelectorAll\('\[data-dealtab\]'\)/,
   'обработчики вкладок не ищутся внутри .deal-layout');
+
+
+assert.match(app, /const hasSupply = isInstallationService\(d\.service\)/,
+  'карточка объекта определяет доступность снабжения по услуге');
+assert.match(app, /\.\.\.\(hasSupply\?\[\['supply','Снабжение'\]\]:\[\]\)/,
+  'вкладка снабжения появляется только на монтаже');
+assert.match(app, /\$\{hasSupply \? `<section data-pane="supply"/,
+  'панель снабжения не рендерится в проектировании');
+assert.match(server, /const budgetTotal = isInstallationService\(deal\.service\)/, 'плановая смета оборудования учитывается только в монтаже');
+assert.match(server, /const paidRequests = isInstallationService\(deal\.service\)/, 'фактические закупки учитываются только в монтаже');
+assert.match(server, /if \(!isInstallationService\(deal\.service\)\) return 409/,
+  'сервер запрещает снабжение для услуг, отличных от монтажа');
+assert.match(server, /isInstallationService\(d\.service\) && canAccessDeal\(user, d\)/,
+  'общий реестр снабжения содержит только монтажные объекты');
+assert.match(server, /isInstallationService\(d\.service\) && canSeeAttentionDeal\(user, d\)/,
+  'сигналы снабжения формируются только по монтажным объектам');
+assert.match(styles, /Unified native header \(single source of truth\)/,
+  'единая финальная сетка шапки переопределяет устаревшие стили');
+assert.match(styles, /header\.top \.top-actions:has\(#push-ui:empty\)/,
+  'шапка не оставляет пустую колонку, если пуш-уведомления недоступны');
+
+const animStart = app.indexOf('function formatAnimatedNumber(');
+const animEnd = app.indexOf('\nfunction animSwitchHtml()', animStart);
+assert.notEqual(animStart, -1, 'форматирование анимируемых значений выделено в функцию');
+assert.ok(animEnd > animStart, 'блок управления анимацией имеет ожидаемую границу');
+const animSource = app.slice(animStart, animEnd);
+let storedMode = null, removedHighlight = false;
+const animatedNumber = {
+  dataset: { animNum: '1250', animFmt: 'money', animToken: '2' },
+  textContent: '1 000 ₽',
+  classList: { remove(name) { if (name === 'num-changed') removedHighlight = true; } }
+};
+const switchInput = { checked: true, attrs: {}, setAttribute(k,v) { this.attrs[k] = v; } };
+const animSandbox = {
+  ANIM_KEY: 'luch-anim-mode', animMode: 'on',
+  money: n => `money:${n}`,
+  localStorage: { setItem(_key,value) { storedMode = value; } },
+  document: {
+    documentElement: { dataset: {} },
+    querySelector(selector) { assert.equal(selector,'[data-anim-toggle]'); return switchInput; },
+    querySelectorAll(selector) { assert.equal(selector,'[data-anim-key]'); return [animatedNumber]; }
+  }
+};
+vm.runInNewContext(animSource + '\nglobalThis.setAnimMode = applyAnimMode;', animSandbox);
+animSandbox.setAnimMode('off');
+assert.equal(animSandbox.document.documentElement.dataset.anim,'off');
+assert.equal(switchInput.checked,false);
+assert.equal(switchInput.attrs['aria-checked'],'false');
+assert.equal(storedMode,'off');
+assert.equal(animatedNumber.textContent,'money:1250');
+assert.equal(animatedNumber.dataset.animToken,'3');
+assert.equal(removedHighlight,true,'при выключении анимации сбрасывается подсветка чисел и отменяется текущий кадр');
+animSandbox.setAnimMode('on');
+assert.equal(animSandbox.document.documentElement.dataset.anim,'on');
+assert.equal(switchInput.checked,true);
+assert.equal(storedMode,'on');
 
 console.log('UI REGRESSION TEST PASSED (click simulation)');

@@ -40,6 +40,20 @@ CREATE TABLE IF NOT EXISTS deals(
   next_step TEXT DEFAULT '', next_step_date TEXT DEFAULT '',
   contract_date TEXT DEFAULT '', contract_end_date TEXT DEFAULT '', to_done_month TEXT DEFAULT '',
   created_by TEXT, updated_by TEXT, created_at TEXT, updated_at TEXT, deleted_at TEXT);
+CREATE TABLE IF NOT EXISTS leads(
+  id INTEGER PRIMARY KEY, client_id INTEGER NOT NULL REFERENCES clients(id),
+  title TEXT NOT NULL, service TEXT NOT NULL, stage TEXT NOT NULL DEFAULT 'first_contact',
+  source TEXT DEFAULT '', estimated_amount REAL NOT NULL DEFAULT 0,
+  address TEXT DEFAULT '', area REAL, next_step TEXT DEFAULT '', next_step_date TEXT DEFAULT '',
+  notes TEXT DEFAULT '', lost_reason TEXT DEFAULT '', converted_deal_id INTEGER REFERENCES deals(id),
+  created_by TEXT NOT NULL, updated_by TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+  deleted_at TEXT);
+CREATE INDEX IF NOT EXISTS idx_leads_client ON leads(client_id, deleted_at);
+CREATE INDEX IF NOT EXISTS idx_leads_owner_stage ON leads(created_by, stage, deleted_at);
+CREATE TABLE IF NOT EXISTS lead_events(
+  id INTEGER PRIMARY KEY, lead_id INTEGER NOT NULL REFERENCES leads(id),
+  kind TEXT NOT NULL DEFAULT 'comment', text TEXT NOT NULL,
+  created_by TEXT NOT NULL, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS deal_events(
   id INTEGER PRIMARY KEY, deal_id INTEGER NOT NULL REFERENCES deals(id),
   kind TEXT NOT NULL DEFAULT 'comment', text TEXT NOT NULL,
@@ -153,6 +167,13 @@ for (const col of ['contract_date','contract_end_date','to_done_month'])
 const STAGES = ['new','survey','proposal','contract','work','done','refusal'];
 const STAGE_LABELS = { new:'Новая заявка', survey:'Обследование', proposal:'КП и смета',
   contract:'Договор', work:'Работы', done:'Сдан в МЧС', refusal:'Отказ' };
+const SALES_STAGES = ['first_contact','contacted','needs','meeting','proposal','negotiation','won','lost'];
+const SALES_STAGE_LABELS = {
+  first_contact:'Первое касание', contacted:'Контакт установлен',
+  needs:'Выявление потребности', meeting:'Встреча / обследование',
+  proposal:'Подготовка КП', negotiation:'Переговоры',
+  won:'Сделка заключена', lost:'Отказ'
+};
 /* Веб-пуши: VAPID-ключи генерируются один раз и живут в БД (settings),
    подписки не умирают при рестарте/деплое. */
 const push = createPush(db);
@@ -309,6 +330,8 @@ function calculateDealProfit({ contractAmount, contractDate, stage, supplyCost, 
     total_expenses: forecastExpenses, margin_percent: contractReady && contract > 0 ? forecastProfit / contract * 100 : null,
     pending_cash_out: pendingCashOut };
 }
+const isInstallationService = value => String(value || '').trim().toLocaleLowerCase('ru-RU').startsWith('монтаж');
+
 /* Снабжение для плановой прибыли:
    - выбранный поставщик учитывается уже на этапе invoice_pending (счёт выбран, ждёт admin);
    - до выбора поставщика берём сметную оценку активной заявки;
@@ -431,8 +454,8 @@ function dealFinancials(deal) {
       return { ...request, items, selected_offer };
     });
   const supply = calculateSupplyCost({ budgetItems, requests });
-  const budgetTotal = budgetItems.reduce((sum, item) =>
-    sum + Math.max(0, Number(item.qty) || 0) * Math.max(0, Number(item.limit_price) || 0), 0);
+  const budgetTotal = isInstallationService(deal.service) ? budgetItems.reduce((sum, item) =>
+    sum + Math.max(0, Number(item.qty) || 0) * Math.max(0, Number(item.limit_price) || 0), 0) : 0;
   const items = db.prepare('SELECT * FROM deal_cost_items WHERE deal_id=? AND deleted_at IS NULL ORDER BY id').all(deal.id);
   return { ...calculateDealProfit({ contractAmount, contractDate: deal.contract_date, stage: deal.stage,
       budgetCost: budgetTotal, supplyCost: supply.total, costItems: items }),
@@ -459,11 +482,11 @@ function createActualProfitSnapshot(dealId, actor) {
   const contractAmount = Number(deal.contract_amount > 0 ? deal.contract_amount : deal.amount) || 0;
   if (!(contractAmount > 0)) return { created: false, reason: 'contract_amount_missing' };
 
-  const paidRequests = db.prepare(`SELECT r.id, r.title, r.paid_at, o.id AS offer_id, o.delivery_cost
+  const paidRequests = isInstallationService(deal.service) ? db.prepare(`SELECT r.id, r.title, r.paid_at, o.id AS offer_id, o.delivery_cost
     FROM supply_requests r JOIN supply_offers o ON o.id=r.selected_offer_id AND o.request_id=r.id AND o.deleted_at IS NULL
     WHERE r.deal_id=? AND r.deleted_at IS NULL
       AND (r.status='paid' OR (r.status IN ('delivery','received') AND r.paid_at IS NOT NULL))
-    ORDER BY r.id`).all(dealId);
+    ORDER BY r.id`).all(dealId) : [];
   const paidSupply = paidRequests.map(r => {
     const goods = db.prepare('SELECT COALESCE(SUM(qty*price),0) AS total FROM supply_offer_items WHERE offer_id=?')
       .get(r.offer_id).total || 0;
@@ -610,7 +633,7 @@ function presenceList() {
 /* Сигналы снабжения для баннера и аналитики: только доступные пользователю объекты */
 function supplySignals(user) {
   const deals = db.prepare('SELECT * FROM deals WHERE deleted_at IS NULL').all()
-    .filter(d => canSeeAttentionDeal(user, d));
+    .filter(d => isInstallationService(d.service) && canSeeAttentionDeal(user, d));
   const byId = new Map(deals.map(d => [d.id, d]));
   const tomorrow = addDateDays(today(), 1);
   const signals = [];
@@ -667,27 +690,32 @@ function supplySignals(user) {
 }
 function canManageClient(user, client) {
   if (user.role === 'admin' || client.created_by === user.login) return true;
-  return db.prepare('SELECT * FROM deals WHERE client_id=? AND deleted_at IS NULL').all(client.id)
+  const hasDeal = db.prepare('SELECT * FROM deals WHERE client_id=? AND deleted_at IS NULL').all(client.id)
     .some(d => canManageParticipants(user, d));
+  const hasLead = db.prepare('SELECT * FROM leads WHERE client_id=? AND deleted_at IS NULL').all(client.id)
+    .some(l => l.created_by === user.login);
+  return hasDeal || hasLead;
 }
 function state(user) {
   const allDeals = db.prepare('SELECT * FROM deals WHERE deleted_at IS NULL ORDER BY updated_at DESC').all();
   const deals = user.role === 'admin' ? allDeals : allDeals.filter(d => canAccessDeal(user, d));
   const visibleDealIds = new Set(deals.map(d => d.id));
+  const allLeads = db.prepare('SELECT * FROM leads WHERE deleted_at IS NULL ORDER BY updated_at DESC').all();
+  const leads = user.role === 'admin' ? allLeads : allLeads.filter(l => l.created_by === user.login);
   const clients = db.prepare('SELECT * FROM clients WHERE deleted_at IS NULL ORDER BY name').all()
-    .filter(c => user.role === 'admin' || c.created_by === user.login || deals.some(d => d.client_id === c.id));
+    .filter(c => user.role === 'admin' || c.created_by === user.login || deals.some(d => d.client_id === c.id) || leads.some(l => l.client_id === c.id));
   const tasks = db.prepare('SELECT * FROM tasks WHERE deleted_at IS NULL ORDER BY done, due_date').all()
     .filter(t => user.role === 'admin' || t.created_by === user.login || (t.deal_id && visibleDealIds.has(t.deal_id)));
   const files = db.prepare('SELECT id,deal_id,stage,filename,mime,size,uploaded_by,created_at FROM deal_files WHERE deleted_at IS NULL ORDER BY created_at').all()
     .filter(f => visibleDealIds.has(f.deal_id));
   return {
-    clients, deals: deals.map(d => ({ ...dealRow(d), attention_visible: canSeeAttentionDeal(user, d), participants: participantsOf(d.id).map(x => x.login),
+    clients, leads, deals: deals.map(d => ({ ...dealRow(d), attention_visible: canSeeAttentionDeal(user, d), participants: participantsOf(d.id).map(x => x.login),
       unread: unreadFor(user, d.id), can_chat: true })),
     tasks, files,
     users: db.prepare('SELECT login, role FROM users WHERE disabled=0 ORDER BY id').all(),
     ...(user.role === 'admin' ? { presence: presenceList() } : {}),
     supply_signals: supplySignals(user).signals,
-    meta: { stages: STAGES, services: SERVICES, sources: SOURCES, docs: DOCS },
+    meta: { stages: STAGES, sales_stages: SALES_STAGES, services: SERVICES, sources: SOURCES, docs: DOCS },
   };
 }
 const str = (v, max=500) => typeof v === 'string' ? v.trim().slice(0,max) : '';
@@ -713,6 +741,27 @@ function validateDeal(b, existing = {}) {
     d.contract_amount = d.amount;
   if (d.stage === 'refusal' && !d.refusal_reason) return { error: 'При стадии «Отказ» причина обязательна' };
   return { deal: d };
+}
+function validateLead(b, existing = {}) {
+  const lead = { ...existing };
+  if (b.client_id !== undefined) lead.client_id = b.client_id ? Number(b.client_id) : null;
+  if (!Number.isInteger(lead.client_id) || lead.client_id <= 0) return { error: 'Выберите клиента из CRM' };
+  if (b.title !== undefined) lead.title = str(b.title, 200);
+  if (!lead.title || lead.title.length < 2) return { error: 'Укажите предмет продажи или название будущего объекта' };
+  if (b.service !== undefined) lead.service = SERVICES.includes(b.service) ? b.service : '';
+  if (!SERVICES.includes(lead.service)) return { error: 'Выберите услугу' };
+  if (b.stage !== undefined) {
+    if (!SALES_STAGES.includes(b.stage) || b.stage === 'won') return { error: 'Стадия продажи указана неверно. Заключение сделки выполняется отдельной командой.' };
+    lead.stage = b.stage;
+  }
+  if (b.source !== undefined) lead.source = SOURCES.includes(b.source) ? b.source : '';
+  if (b.estimated_amount !== undefined) lead.estimated_amount = num(b.estimated_amount);
+  for (const f of ['address','next_step','next_step_date','notes','lost_reason'])
+    if (b[f] !== undefined) lead[f] = str(b[f], f === 'notes' || f === 'lost_reason' ? 1000 : 500);
+  if (b.area !== undefined) lead.area = b.area === '' || b.area === null ? null : num(b.area);
+  if (lead.stage === 'lost' && !lead.lost_reason)
+    return { error: 'Укажите причину отказа' };
+  return { lead };
 }
 function diffSummary(before, after, fields) {
   const parts = [];
@@ -881,6 +930,125 @@ async function api(req, res, url) {
       'Content-Length': data.length, 'Cache-Control': 'private, no-store, max-age=0',
       'Pragma': 'no-cache', 'X-Content-Type-Options': 'nosniff' });
     return res.end(data);
+  }
+
+  /* Воронка продаж: отдельный процесс до подписания договора. */
+  if (p === '/api/leads' && method === 'POST') {
+    const b = await readBody(req);
+    const v = validateLead({ ...b, stage: b.stage || 'first_contact' });
+    if (v.error) return send(res, 400, { error: v.error });
+    const lead = v.lead;
+    const client = db.prepare('SELECT * FROM clients WHERE id=? AND deleted_at IS NULL').get(lead.client_id);
+    if (!client) return send(res, 404, { error: 'Клиент не найден' });
+    if (!canManageClient(user, client)) return send(res, 403, { error: 'Нет доступа к этому клиенту' });
+    const stamp = now();
+    const result = db.prepare(`INSERT INTO leads(client_id,title,service,stage,source,estimated_amount,address,area,
+      next_step,next_step_date,notes,lost_reason,created_by,updated_by,created_at,updated_at)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(lead.client_id,lead.title,lead.service,lead.stage,
+      lead.source || '',lead.estimated_amount || 0,lead.address || '',lead.area ?? null,
+      lead.next_step || '',lead.next_step_date || '',lead.notes || '',lead.lost_reason || '',
+      user.login,user.login,stamp,stamp);
+    const id = Number(result.lastInsertRowid);
+    db.prepare('INSERT INTO lead_events(lead_id,kind,text,created_by,created_at) VALUES(?,?,?,?,?)')
+      .run(id,'stage',`Продажа создана. Стадия: ${SALES_STAGE_LABELS[lead.stage]}`,user.login,stamp);
+    audit(user.login,'create','lead',id,`Создана продажа «${lead.title}» для клиента «${client.name}»`);
+    return send(res,201,{ id });
+  }
+  let lm = p.match(/^\/api\/leads\/(\d+)\/events$/);
+  if (lm && method === 'POST') {
+    const id = Number(lm[1]);
+    const lead = db.prepare('SELECT * FROM leads WHERE id=? AND deleted_at IS NULL').get(id);
+    if (!lead) return send(res,404,{ error:'Продажа не найдена' });
+    if (user.role !== 'admin' && lead.created_by !== user.login) return send(res,403,{ error:'Нет доступа к этой продаже' });
+    const b = await readBody(req);
+    const kind = ['call','meeting','comment'].includes(b.kind) ? b.kind : 'comment';
+    const text = str(b.text,1000);
+    if (!text) return send(res,400,{ error:'Опишите результат контакта' });
+    const stamp = now();
+    db.prepare('INSERT INTO lead_events(lead_id,kind,text,created_by,created_at) VALUES(?,?,?,?,?)')
+      .run(id,kind,text,user.login,stamp);
+    db.prepare('UPDATE leads SET updated_by=?,updated_at=? WHERE id=?').run(user.login,stamp,id);
+    audit(user.login,'create','lead_event',id,`Активность по продаже «${lead.title}»: ${kind} — ${text}`);
+    return send(res,201,{ ok:true });
+  }
+  lm = p.match(/^\/api\/leads\/(\d+)$/);
+  if (lm && method === 'GET') {
+    const lead = db.prepare('SELECT * FROM leads WHERE id=? AND deleted_at IS NULL').get(Number(lm[1]));
+    if (!lead) return send(res,404,{ error:'Продажа не найдена' });
+    if (user.role !== 'admin' && lead.created_by !== user.login) return send(res,403,{ error:'Нет доступа к этой продаже' });
+    const events = db.prepare('SELECT * FROM lead_events WHERE lead_id=? ORDER BY created_at DESC,id DESC').all(lead.id);
+    return send(res,200,{ lead, events });
+  }
+  if (lm && (method === 'PUT' || method === 'DELETE')) {
+    const id = Number(lm[1]);
+    const current = db.prepare('SELECT * FROM leads WHERE id=? AND deleted_at IS NULL').get(id);
+    if (!current) return send(res,404,{ error:'Продажа не найдена' });
+    if (user.role !== 'admin' && current.created_by !== user.login) return send(res,403,{ error:'Изменять продажу может её ответственный или администратор' });
+    if (current.converted_deal_id) return send(res,409,{ error:'Продажа уже передана в исполнение объекта' });
+    if (method === 'DELETE') {
+      db.prepare('UPDATE leads SET deleted_at=?,updated_by=?,updated_at=? WHERE id=?').run(now(),user.login,now(),id);
+      audit(user.login,'delete','lead',id,`Удалена продажа «${current.title}»`);
+      return send(res,200,{ ok:true });
+    }
+    const b = await readBody(req);
+    const v = validateLead(b,current);
+    if (v.error) return send(res,400,{ error:v.error });
+    const lead = v.lead;
+    const client = db.prepare('SELECT * FROM clients WHERE id=? AND deleted_at IS NULL').get(lead.client_id);
+    if (!client) return send(res,404,{ error:'Клиент не найден' });
+    if (!canManageClient(user,client)) return send(res,403,{ error:'Нет доступа к этому клиенту' });
+    const stamp = now();
+    db.prepare(`UPDATE leads SET client_id=?,title=?,service=?,stage=?,source=?,estimated_amount=?,address=?,area=?,
+      next_step=?,next_step_date=?,notes=?,lost_reason=?,updated_by=?,updated_at=? WHERE id=?`)
+      .run(lead.client_id,lead.title,lead.service,lead.stage,lead.source || '',lead.estimated_amount || 0,
+        lead.address || '',lead.area ?? null,lead.next_step || '',lead.next_step_date || '',
+        lead.notes || '',lead.lost_reason || '',user.login,stamp,id);
+    if (current.stage !== lead.stage)
+      db.prepare('INSERT INTO lead_events(lead_id,kind,text,created_by,created_at) VALUES(?,?,?,?,?)')
+        .run(id,'stage',`Стадия: ${SALES_STAGE_LABELS[current.stage]} → ${SALES_STAGE_LABELS[lead.stage]}`,user.login,stamp);
+    audit(user.login,'update','lead',id,`Продажа «${lead.title}»: ${diffSummary(current,lead,['client_id','title','service','stage','source','estimated_amount','address','area','next_step','next_step_date','notes','lost_reason']) || 'без изменений'}`);
+    return send(res,200,{ ok:true });
+  }
+  lm = p.match(/^\/api\/leads\/(\d+)\/convert$/);
+  if (lm && method === 'POST') {
+    const id = Number(lm[1]);
+    const lead = db.prepare('SELECT * FROM leads WHERE id=? AND deleted_at IS NULL').get(id);
+    if (!lead) return send(res,404,{ error:'Продажа не найдена' });
+    if (user.role !== 'admin' && lead.created_by !== user.login) return send(res,403,{ error:'Нет доступа к этой продаже' });
+    if (lead.converted_deal_id) return send(res,409,{ error:'Продажа уже передана в объекты',deal_id:lead.converted_deal_id });
+    if (lead.stage === 'lost') return send(res,409,{ error:'Отказанную продажу нельзя передать в объекты' });
+    const b = await readBody(req);
+    const contractAmount = num(b.contract_amount === undefined ? lead.estimated_amount : b.contract_amount);
+    if (!(contractAmount > 0)) return send(res,400,{ error:'Укажите сумму подписанного договора' });
+    const client = db.prepare('SELECT * FROM clients WHERE id=? AND deleted_at IS NULL').get(lead.client_id);
+    if (!client) return send(res,404,{ error:'Клиент не найден' });
+    if (!canManageClient(user,client)) return send(res,403,{ error:'Нет доступа к этому клиенту' });
+    const stamp = now(), contractDate = today();
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const result = db.prepare(`INSERT INTO deals(title,client_id,stage,service,address,area,amount,contract_amount,
+        source,next_step,next_step_date,contract_date,created_by,updated_by,created_at,updated_at)
+        VALUES(?,?,'contract',?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+          lead.title,lead.client_id,lead.service,lead.address || '',lead.area ?? null,
+          contractAmount,contractAmount,lead.source || '','Передать объект ответственному и запустить работы',
+          '',contractDate,user.login,user.login,stamp,stamp);
+      const dealId = Number(result.lastInsertRowid);
+      db.prepare('UPDATE leads SET stage=\'won\',converted_deal_id=?,updated_by=?,updated_at=? WHERE id=?')
+        .run(dealId,user.login,stamp,id);
+      db.prepare('INSERT INTO lead_events(lead_id,kind,text,created_by,created_at) VALUES(?,?,?,?,?)')
+        .run(id,'stage',`Сделка заключена. Создан объект №${dealId} на сумму ${contractAmount.toLocaleString('ru-RU')} ₽`,user.login,stamp);
+      db.prepare('INSERT INTO deal_events(deal_id,kind,text,created_by,created_at) VALUES(?,?,?,?,?)')
+        .run(dealId,'comment',`Объект создан из воронки продаж №${id}: «${lead.title}».`,user.login,stamp);
+      audit(user.login,'convert','lead',id,`Продажа «${lead.title}» переведена в объект №${dealId}`);
+      audit(user.login,'create','deal',dealId,`Создан объект из продажи №${id}: «${lead.title}»`);
+      notifyDeal({id:dealId,title:lead.title,created_by:user.login},user.login,
+        {title:'Новый объект из продажи',body:`«${lead.title}» · договор ${contractAmount.toLocaleString('ru-RU')} ₽`});
+      db.exec('COMMIT');
+      return send(res,201,{ ok:true,deal_id:dealId });
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
   }
 
   /* клиенты */
@@ -1276,8 +1444,12 @@ async function api(req, res, url) {
   const supplyAccess = (deal) => {
     if (!deal) return 404;
     if (!canAccessDeal(user, deal)) return 403;
+    if (!isInstallationService(deal.service)) return 409;
     return 0;
   };
+  const supplyAccessMessage = code => code === 409
+    ? 'Снабжение доступно только для объектов с услугой «Монтаж».'
+    : 'Нет доступа к снабжению этой сделки';
   const supplyEvent = (deal, text) => {
     db.prepare('INSERT INTO deal_events(deal_id,kind,text,created_by,created_at) VALUES(?,?,?,?,?)')
       .run(deal.id, 'comment', text, user.login, now());
@@ -1393,7 +1565,7 @@ async function api(req, res, url) {
   /* общий реестр снабжения: только объекты, доступные пользователю */
   if (p === '/api/supply' && method === 'GET') {
     const deals = db.prepare('SELECT * FROM deals WHERE deleted_at IS NULL').all()
-      .filter(d => canAccessDeal(user, d));
+      .filter(d => isInstallationService(d.service) && canAccessDeal(user, d));
     const dealIds = new Set(deals.map(d => d.id));
     const requests = db.prepare(`SELECT r.*, d.title AS deal_title FROM supply_requests r
       JOIN deals d ON d.id=r.deal_id WHERE r.deleted_at IS NULL AND d.deleted_at IS NULL
@@ -1424,14 +1596,14 @@ async function api(req, res, url) {
   if (m && method === 'GET') {
     const deal = await supplyDeal(Number(m[1]));
     const code = supplyAccess(deal);
-    if (code) return send(res, code, { error: code === 404 ? 'Объект не найден' : 'Нет доступа к снабжению этой сделки. Попросите подключить вас к объекту.' });
+    if (code) return send(res, code, { error: code === 404 ? 'Объект не найден' : code === 409 ? 'Снабжение доступно только для объектов с услугой «Монтаж».' : 'Нет доступа к снабжению этой сделки. Попросите подключить вас к объекту.' });
     return send(res, 200, supplyDetail(deal));
   }
   m = p.match(/^\/api\/deals\/(\d+)\/supply\/budget$/);
   if (m && method === 'PUT') {
     const deal = await supplyDeal(Number(m[1]));
     const code = supplyAccess(deal);
-    if (code) return send(res, code, { error: 'Нет доступа к снабжению этой сделки' });
+    if (code) return send(res, code, { error: supplyAccessMessage(code) });
     if (!(user.role === 'admin' || deal.created_by === user.login))
       return send(res, 403, { error: 'Бюджет объекта меняет администратор или создатель сделки' });
     const b = await readBody(req);
@@ -1445,7 +1617,7 @@ async function api(req, res, url) {
   if (m && method === 'POST') {
     const deal = await supplyDeal(Number(m[1]));
     const code = supplyAccess(deal);
-    if (code) return send(res, code, { error: 'Нет доступа к снабжению этой сделки' });
+    if (code) return send(res, code, { error: supplyAccessMessage(code) });
     if (!(user.role === 'admin' || deal.created_by === user.login))
       return send(res, 403, { error: 'Бюджет и смету может изменять только администратор или создатель сделки' });
     const b = await readBody(req);
@@ -1468,7 +1640,7 @@ async function api(req, res, url) {
     if (!item) return send(res, 404, { error: 'Позиция бюджета не найдена' });
     const deal = await supplyDeal(item.deal_id);
     const code = supplyAccess(deal);
-    if (code) return send(res, code, { error: 'Нет доступа к снабжению этой сделки' });
+    if (code) return send(res, code, { error: supplyAccessMessage(code) });
     if (!(user.role === 'admin' || deal.created_by === user.login))
       return send(res, 403, { error: 'Бюджет и смету может изменять только администратор или создатель сделки' });
     if (method === 'DELETE') {
@@ -1490,7 +1662,7 @@ async function api(req, res, url) {
   if (m && method === 'POST') {
     const deal = await supplyDeal(Number(m[1]));
     const code = supplyAccess(deal);
-    if (code) return send(res, code, { error: 'Нет доступа к снабжению этой сделки' });
+    if (code) return send(res, code, { error: supplyAccessMessage(code) });
     const b = await readBody(req);
     const v = cleanSupplyItems(b.items);
     if (v.error) return send(res, 400, { error: v.error });
@@ -1526,7 +1698,7 @@ async function api(req, res, url) {
     if (!reqRow) return send(res, 404, { error: 'Заявка не найдена' });
     const deal = await supplyDeal(reqRow.deal_id);
     const code = supplyAccess(deal);
-    if (code) return send(res, code, { error: 'Нет доступа к снабжению этой сделки' });
+    if (code) return send(res, code, { error: supplyAccessMessage(code) });
     if (!['draft','rejected'].includes(reqRow.status))
       return send(res, 400, { error: 'Редактировать можно только черновик или отклонённую заявку' });
     const b = await readBody(req);
@@ -1551,7 +1723,7 @@ async function api(req, res, url) {
     if (!reqRow) return send(res, 404, { error: 'Заявка не найдена' });
     const deal = await supplyDeal(reqRow.deal_id);
     const code = supplyAccess(deal);
-    if (code) return send(res, code, { error: 'Нет доступа к снабжению этой сделки' });
+    if (code) return send(res, code, { error: supplyAccessMessage(code) });
     if (!['approved','rfq','competitive'].includes(reqRow.status))
       return send(res, 400, { error: 'Предложения поставщиков добавляют после согласования заявки' });
     const b = await readBody(req, 16e6);
@@ -1600,7 +1772,7 @@ async function api(req, res, url) {
     if (!offer) return send(res, 404, { error: 'Предложение не найдено' });
     const deal = await supplyDeal(offer.deal_id);
     const code = supplyAccess(deal);
-    if (code) return send(res, code, { error: 'Нет доступа к снабжению этой сделки' });
+    if (code) return send(res, code, { error: supplyAccessMessage(code) });
     if (!['approved','rfq','competitive'].includes(offer.req_status))
       return send(res, 400, { error: 'Нельзя удалить предложение после выбора поставщика' });
     db.prepare('UPDATE supply_offers SET deleted_at=? WHERE id=?').run(now(), offer.id);
@@ -1614,7 +1786,7 @@ async function api(req, res, url) {
     if (!reqRow) return send(res, 404, { error: 'Заявка не найдена' });
     const deal = await supplyDeal(reqRow.deal_id);
     const code = supplyAccess(deal);
-    if (code) return send(res, code, { error: 'Нет доступа к снабжению этой сделки' });
+    if (code) return send(res, code, { error: supplyAccessMessage(code) });
     const b = await readBody(req);
     const action = str(b.action, 40);
     const setStatus = (status, extra = '', params = []) =>
