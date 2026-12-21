@@ -247,7 +247,7 @@ td,th{padding:8px 6px;border-bottom:1px solid var(--line);text-align:left;vertic
   justify-content:center}
 .j-col-bars i{display:block;width:16px;min-height:2px;border-radius:3px 3px 0 0}
 .j-col-bars i.sum{background:var(--accent)}
-.j-col-bars i.paid{background:#5a6474}
+.j-col-bars i.paid{background:#5aa7ff}
 .j-col span{font-size:12px;color:var(--fg-muted);text-transform:capitalize}
 
 /* ===== 14. Карточка сделки и чат ===== */
