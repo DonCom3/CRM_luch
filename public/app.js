@@ -81,15 +81,26 @@ function animateNumbers(scope) {
 }
 let renderedTab = null, prevAlertSig = null, prevSignalSig = null, glowDealId = null;
 
+const pendingMutations = new Map();
 async function api(path, opts = {}) {
-  const r = await fetch(path, { method: opts.method || 'GET',
-    headers: { 'Content-Type':'application/json', 'X-Requested-With':'fetch' },
-    body: opts.body ? JSON.stringify(opts.body) : undefined });
-  const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data.error || 'Ошибка запроса');
-  if (opts.method && opts.method.toUpperCase() !== 'GET' && /\/api\/(supply|suppliers)(\/|$)/.test(path))
-    supplyDataCache = null;
-  return data;
+  const method = (opts.method || 'GET').toUpperCase();
+  const bodyText = opts.body ? JSON.stringify(opts.body) : '';
+  const dedupeKey = method === 'GET' || /\/api\/files/.test(path)
+    ? null : `${method}:${path}:${bodyText}`;
+  if (dedupeKey && pendingMutations.has(dedupeKey)) return pendingMutations.get(dedupeKey);
+  const request = (async () => {
+    const r = await fetch(path, { method,
+      headers: { 'Content-Type':'application/json', 'X-Requested-With':'fetch' },
+      body: opts.body ? bodyText : undefined });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error || 'Ошибка запроса');
+    if (method !== 'GET' && /\/api\/(supply|suppliers)(\/|$)/.test(path))
+      supplyDataCache = null;
+    return data;
+  })();
+  if (dedupeKey) pendingMutations.set(dedupeKey, request);
+  try { return await request; }
+  finally { if (dedupeKey && pendingMutations.get(dedupeKey) === request) pendingMutations.delete(dedupeKey); }
 }
 async function load() { S = await api('/api/state'); render(); }
 
