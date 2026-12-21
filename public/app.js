@@ -176,7 +176,10 @@ ${tab === 'funnel' ? `<div class="stats">
   $('#logout').onclick = async () => {
     try {
       const currentSub = pushReg ? await pushReg.pushManager.getSubscription() : null;
-      if (currentSub) await api('/api/push/unsubscribe', { method: 'POST', body: { endpoint: currentSub.endpoint } });
+      if (currentSub) {
+        try { await api('/api/push/unsubscribe', { method: 'POST', body: { endpoint: currentSub.endpoint } }); }
+        catch { /* выход не блокируется, если push-сервис временно недоступен */ }
+      }
       await api('/api/logout', { method:'POST' });
     } finally {
       pushSyncedEndpoint = null; pushSyncedUser = null;
