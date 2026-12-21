@@ -796,8 +796,12 @@ async function api(req, res, url) {
     res.writeHead(200, { 'Content-Type': (inline && viewMime) || f.mime || 'application/octet-stream',
       'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(f.filename)}`,
       'X-Content-Type-Options': 'nosniff',
-      /* Загруженный HTML всегда изолирован: никаких скриптов и доступа к origin CRM. */
-      ...(inline && ext === 'html' ? { 'Content-Security-Policy': "sandbox; default-src 'none'; img-src data: blob: https:; style-src 'unsafe-inline'; font-src data: https:; media-src data: https:" } : {}) });
+      'Referrer-Policy': 'no-referrer',
+      /* Прямой HTML-просмотр: opaque sandbox, без скриптов, сети, форм и вложенных фреймов. */
+      ...(inline && ext === 'html' ? {
+        'X-Frame-Options': 'SAMEORIGIN',
+        'Content-Security-Policy': "sandbox; default-src 'none'; base-uri 'none'; object-src 'none'; script-src 'none'; connect-src 'none'; form-action 'none'; frame-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; font-src data:; media-src data:"
+      } : {}) });
     return res.end(f.data);
   }
   m = p.match(/^\/api\/files\/(\d+)$/);
