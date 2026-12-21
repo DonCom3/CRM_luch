@@ -120,6 +120,8 @@ function assert(cond, msg) { if (!cond) throw new Error('FAIL: ' + msg); console
     assert(r.data.rows.some(x => x.action === 'user_create') && r.data.rows.some(x => x.action === 'password_reset')
       && r.data.rows.some(x => x.action === 'user_disable'), 'действия с пользователями в аудите (без паролей)');
     assert(!JSON.stringify(r.data).includes(tmpPw), 'временный пароль не попал в аудит');
+    r = await req('/api/tasks', { method: 'POST', body: { title: 'Контрольная задача доступа', client_id: clientId } });
+    assert(r.status === 201, 'администратор создал контрольную задачу'); const guardTaskId = r.data.id;
     // менеджер: свой журнал, чужих действий не видно
     cookie = '';
     r = await req('/api/login', { method: 'POST', body: { login: 'Vilkov123', password: env.INITIAL_PASSWORD_VILKOV123 } });
@@ -132,6 +134,17 @@ function assert(cond, msg) { if (!cond) throw new Error('FAIL: ' + msg); console
     r = await req('/api/analytics');
     assert(r.status === 200 && r.data.debts.every(d => d.id !== dealId)
       && r.data.deadlines.every(d => d.id !== dealId), 'аналитика manager не раскрывает чужие суммы и сроки');
+    r = await req('/api/deals', { method: 'POST', body: { title: 'Попытка привязки чужого клиента',
+      client_id: clientId, service: 'Аудит', stage: 'new' } });
+    assert(r.status === 403, 'manager не создаёт сделку на чужого клиента');
+    r = await req('/api/tasks', { method: 'POST', body: { title: 'Чужой клиент', client_id: clientId } });
+    assert(r.status === 403, 'manager не создаёт задачу на чужого клиента');
+    r = await req('/api/tasks', { method: 'POST', body: { title: 'Чужой объект', deal_id: dealId } });
+    assert(r.status === 403, 'manager не создаёт задачу на чужой объект');
+    r = await req('/api/tasks/' + guardTaskId, { method: 'PUT', body: { title: 'подмена' } });
+    assert(r.status === 403, 'manager не изменяет чужую задачу');
+    r = await req('/api/tasks/' + guardTaskId, { method: 'DELETE' });
+    assert(r.status === 403, 'manager не удаляет чужую задачу');
     r = await req('/api/deals/' + dealId);
     assert(r.status === 403, 'manager не читает карточку чужой сделки');
     r = await req('/api/deals/' + dealId, { method: 'PUT', body: { title: 'Несанкционированное изменение' } });
