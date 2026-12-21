@@ -107,24 +107,20 @@ assert.doesNotMatch(app, /dealLayout\?\.querySelectorAll\('\[data-dealtab\]'\)/,
   'обработчики вкладок не ищутся внутри .deal-layout');
 
 
-assert.match(app, /const hasSupply = isInstallationService\(d\.service\)/,
-  'карточка объекта определяет доступность снабжения по услуге');
-assert.match(app, /\.\.\.\(hasSupply\?\[\['supply','Снабжение'\]\]:\[\]\)/,
-  'вкладка снабжения появляется только на монтаже');
-assert.match(app, /\$\{hasSupply \? `<section data-pane="supply"/,
-  'панель снабжения не рендерится в проектировании');
-assert.match(server, /const budgetTotal = isInstallationService\(deal\.service\)/, 'плановая смета оборудования учитывается только в монтаже');
-assert.match(server, /const paidRequests = isInstallationService\(deal\.service\)/, 'фактические закупки учитываются только в монтаже');
-assert.match(server, /if \(!isInstallationService\(deal\.service\)\) return 409/,
-  'сервер запрещает снабжение для услуг, отличных от монтажа');
-assert.match(server, /isInstallationService\(d\.service\) && canAccessDeal\(user, d\)/,
-  'общий реестр снабжения содержит только монтажные объекты');
-assert.match(server, /isInstallationService\(d\.service\) && canSeeAttentionDeal\(user, d\)/,
-  'сигналы снабжения формируются только по монтажным объектам');
-assert.match(styles, /Compact dark brand bar: consistent with the graphite CRM workspace/,
-  'шапка оформлена в едином графитовом стиле рабочего пространства');
-assert.match(styles, /header\.top \.logo-box\{[\s\S]{0,150}background:transparent;border:0/,
-  'логотип больше не помещён в отдельную светлую плитку');
+assert.match(app, /\['supply','Снабжение'\]/, 'вкладка снабжения остаётся доступна в карточке объекта');
+assert.match(app, /<section data-pane="supply"/, 'панель снабжения доступна для всех типов объектов');
+assert.doesNotMatch(app, /isInstallationService|hasSupply/,
+  'интерфейс не скрывает снабжение по типу услуги');
+assert.doesNotMatch(server, /isInstallationService/,
+  'сервер не ограничивает сметы, закупки и снабжение только монтажом');
+assert.match(server, /const budgetTotal = budgetItems\.reduce/,
+  'плановая смета учитывается без нового ограничения по услуге');
+assert.match(server, /const paidRequests = db\.prepare/,
+  'фактические оплаченные закупки учитываются для всех объектов');
+assert.match(server, /\.filter\(d => canAccessDeal\(user, d\)\)/,
+  'общий реестр снабжения сохраняет фильтр доступа к объекту');
+assert.match(server, /\.filter\(d => canSeeAttentionDeal\(user, d\)\)/,
+  'сигналы снабжения сохраняют фильтр доступа к объекту');
 assert.match(styles, /Unified native header \(single source of truth\)/,
   'единая финальная сетка шапки переопределяет устаревшие стили');
 assert.match(styles, /header\.top \.top-actions:has\(#push-ui:empty\)/,
