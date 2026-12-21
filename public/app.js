@@ -352,8 +352,8 @@ function viewFunnel() {
       `<button data-mstage="${stage}" class="${mobileStage===stage?'active':''}">${STAGE_LABELS[stage]} ${deals.filter(d => d.stage === stage).length}</button>`).join('')}</div>
     <div class="kanban">${S.meta.stages.map(stage => {
       const col = deals.filter(d => d.stage === stage);
-      return `<div class="col glass ${mobileStage===stage?'mobile-active':''}"><h3>${STAGE_LABELS[stage]} <span class="sum">${col.length} · ${money(col.reduce((s,d)=>s+(d.amount||0),0))}</span></h3>
-      ${col.map(d => `<div class="card glass ${d.stalled?'stalled':''} ${d.id === glowDealId ? 'card-glow' : ''}" data-deal="${d.id}">
+      return `<div class="col glass ${mobileStage===stage?'mobile-active':''}" data-drop-stage="${stage}"><h3>${STAGE_LABELS[stage]} <span class="sum">${col.length} · ${money(col.reduce((s,d)=>s+(d.amount||0),0))}</span></h3>
+      ${col.map(d => `<div class="card glass ${d.stalled?'stalled':''} ${d.id === glowDealId ? 'card-glow' : ''}" data-deal="${d.id}" ${(me.role === 'admin' || d.created_by === me.login) ? 'draggable="true"' : ''}>
         <div class="t">${esc(d.title)}${d.unread ? `<span class="unread-badge" title="Непрочитанные сообщения в чате объекта">${d.unread}</span>` : ''}</div>
         <div class="m">${esc(clientName(d.client_id))}</div>
         <div class="m">${d.service ? `<span class="badge">${esc(d.service)}</span>` : '<span class="badge red">услуга не указана</span>'}${d.stalled ? '<span class="badge red">завис</span>' : ''}
@@ -375,6 +375,28 @@ function viewFunnel() {
   $('#new-deal').onclick = () => dealForm();
   $('#f-service').onchange = e => { filterService = e.target.value; viewFunnel(); };
   $('#f-stalled').onchange = e => { onlyStalled = e.target.checked; viewFunnel(); };
+  document.querySelectorAll('[data-deal][draggable="true"]').forEach(card => {
+    card.ondragstart = e => {
+      e.dataTransfer.setData('text/plain', card.dataset.deal);
+      e.dataTransfer.effectAllowed = 'move';
+      card.classList.add('dragging');
+    };
+    card.ondragend = () => card.classList.remove('dragging');
+  });
+  document.querySelectorAll('[data-drop-stage]').forEach(col => {
+    col.ondragover = e => { e.preventDefault(); col.classList.add('drop-target'); };
+    col.ondragleave = e => { if (!col.contains(e.relatedTarget)) col.classList.remove('drop-target'); };
+    col.ondrop = async e => {
+      e.preventDefault(); col.classList.remove('drop-target');
+      const id = Number(e.dataTransfer.getData('text/plain'));
+      const deal = S.deals.find(x => x.id === id), nextStage = col.dataset.dropStage;
+      if (!deal || !nextStage || deal.stage === nextStage ||
+          !(me.role === 'admin' || deal.created_by === me.login)) return;
+      if (nextStage === 'refusal') { dealForm({ ...deal, stage: nextStage }); return; }
+      try { await api('/api/deals/' + id, { method: 'PUT', body: { stage: nextStage } }); await load(); }
+      catch (err) { alert(err.message); render(); }
+    };
+  });
   document.querySelectorAll('[data-stage-quick]').forEach(sel => {
     sel.onclick = e => e.stopPropagation();
     sel.onchange = async e => {
