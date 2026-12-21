@@ -121,6 +121,19 @@ async function login(who, loginName, initialPw) {
     assert(r.data.chats.length === 1 && r.data.chats[0].participants.includes('Lyutyy123'),
       'подключённый видит чат в списке с участниками');
 
+    /* UI regression: mobile list/dialog classes must match the JS state. */
+    const css = fs.readFileSync(path.join(__dirname, '..', 'public', 'styles.css'), 'utf8');
+    const app = fs.readFileSync(path.join(__dirname, '..', 'public', 'app.js'), 'utf8');
+    assert(css.includes('.chats-layout.has-active .chats-list{display:none}') &&
+      css.includes('.chats-layout.has-active .chats-dialog{display:flex}'),
+      'мобильная вкладка «Чаты»: диалог открывается по классу has-active');
+    assert(!css.includes('.chats-layout.chat-open') && app.includes('function navIcon(key)') &&
+      app.includes('<svg viewBox="0 0 24 24"'),
+      'навигация использует единые SVG-иконки, устаревшие CSS-селекторы чата отсутствуют');
+    assert(css.includes('grid-template-columns:repeat(2,minmax(0,1fr))') &&
+      css.includes('font-size:16px'),
+      'мобильные формы используют адаптивные колонки и корректный размер полей ввода');
+
     console.log('CHATS TEST PASSED');
   } finally {
     srv.kill();
