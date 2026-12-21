@@ -1371,7 +1371,7 @@ async function api(req, res, url) {
       const to = recipients({ participants: participantsOf(deal.id).map(x => x.login),
         creator: deal.created_by, admins: adminLogins() }, user.login);
       if (deliveryDate) {
-        const tomorrow = new Date(Date.now() + 864e5).toISOString().slice(0, 10);
+        const tomorrow = addDateDays(today(), 1);
         if (deliveryDate === tomorrow && to.length)
           push.notifyAsync(to, { title: deal.title, body: `Доставка по заявке №${reqRow.id} завтра (${deliveryDate})`,
             url: `/?deal=${deal.id}`, tag: `supply-delivery-${reqRow.id}` });
@@ -1386,7 +1386,7 @@ async function api(req, res, url) {
         .run(str(b.payment_date, 32) || reqRow.payment_date, str(b.delivery_date, 32) || reqRow.delivery_date,
           user.login, now(), reqRow.id);
       const deliveryDate = str(b.delivery_date, 32) || reqRow.delivery_date;
-      const tomorrow = new Date(Date.now() + 864e5).toISOString().slice(0, 10);
+      const tomorrow = addDateDays(today(), 1);
       const to = recipients({ participants: participantsOf(deal.id).map(x => x.login),
         creator: deal.created_by, admins: adminLogins() }, user.login);
       if (deliveryDate === tomorrow && to.length)
