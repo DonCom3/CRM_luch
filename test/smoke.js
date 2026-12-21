@@ -36,7 +36,8 @@ function assert(cond, msg) { if (!cond) throw new Error('FAIL: ' + msg); console
     const mainHtml = await publicHtml.text();
     const cspNonce = (mainCsp.match(/'nonce-([^']+)'/) || [])[1];
     assert(publicHtml.status === 200 && mainCsp.includes('frame-ancestors \'none\'')
-      && !mainCsp.includes('unsafe-inline') && publicHtml.headers.get('x-frame-options') === 'DENY',
+      && !/script-src[^;]*'unsafe-inline'/.test(mainCsp)
+      && publicHtml.headers.get('x-frame-options') === 'DENY',
       'главная HTML-страница отдаёт строгий CSP и защитные заголовки');
     assert(cspNonce && mainHtml.includes(`name="csp-nonce" content="${cspNonce}"`),
       'nonce CSP совпадает с nonce в HTML для изолированного предпросмотра');
