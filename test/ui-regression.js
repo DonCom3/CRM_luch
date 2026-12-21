@@ -13,7 +13,17 @@ assert.match(app, /class="top-meta"[\s\S]{0,500}id="profile-btn"/,
   'профиль пользователя отделён от управляющих кнопок');
 assert.match(app, /class="top-actions"[\s\S]{0,500}id="push-ui"[\s\S]{0,200}id="logout"/,
   'анимация, уведомления и выход сгруппированы без наложения');
-assert.match(app, /data-anim-cycle/);
+assert.match(app, /type="checkbox" role="switch" data-anim-toggle/,
+  'переключатель анимации — доступный on/off switch');
+assert.match(app, /input\.onchange = \(\) => applyAnimMode\(input\.checked \? 'on' : 'off'\)/,
+  'переключатель реально меняет режим анимации');
+assert.match(styles, /html\[data-anim="off"\][\s\S]{0,220}transition:none!important/,
+  'выключение отключает CSS-анимации и переходы');
+assert.match(app, /\['sales','Продажи'\][\s\S]{0,80}\['funnel','Объекты'\]/,
+  'продажи и исполнение объектов разведены в навигации');
+assert.match(app, /function viewSales\(\)[\s\S]{0,300}Воронка продаж/);
+assert.match(app, /function leadCard\(id\)[\s\S]{0,3000}lead-convert/);
+assert.match(app, /\/api\/leads\/\x27\+id\+\x27\/convert/);
 assert.match(styles, /@media\(max-width:760px\)[\s\S]{0,2200}header\.top \.top-actions/,
   'для мобильной ширины предусмотрена отдельная сетка управляющих кнопок');
 assert.match(styles, /@media\(max-width:380px\)[\s\S]{0,600}header\.top \.top-actions #push-ui/,
@@ -69,8 +79,18 @@ assert.match(app, /bindDealTabNavigation\(dealTabs, dealLayout\)/,
   'карточка передаёт в обработчик отдельную панель вкладок и контейнер панелей');
 assert.match(app, /const dealTabs = \$\('\.deal-tabs'\);/,
   'кнопки ищутся в .deal-tabs, а не внутри .deal-layout');
-assert.match(app, /document\.querySelectorAll\('\[data-deal\]'\)\.forEach\(c => c\.onclick = \(\) => dealCard\(Number\(c\.dataset\.deal\)\)\)/,
-  'нажатие на карточку воронки открывает объект');
+assert.match(app, /document\.querySelectorAll\('\[data-deal\]'\)\.forEach\(b=>b\.onclick=\(\)=>dealCard\(Number\(b\.dataset\.deal\)\)\)/,
+  'нажатие на карточку воронки объектов открывает объект');
+const objectStart = app.indexOf('function viewFunnel() {');
+const objectEnd = app.indexOf('let modalCloseTimer', objectStart);
+const objectView = app.slice(objectStart, objectEnd);
+assert.doesNotMatch(objectView, /data-stage-quick|data-drop-stage|draggable=/,
+  'в объектной воронке нет двух параллельных способов менять стадию');
+assert.doesNotMatch(app, /id="d-service"|data-c-service|data-c-edit=|data-c-del=|id="new-deal"/,
+  'удалены дублирующие быстрые кнопки изменения услуги, клиента и создания объекта');
+assert.match(app, /id="cc-new-sale"/, 'новая продажа создаётся из единой карточки клиента');
+assert.match(app, /id="cc-edit"/, 'редактирование клиента доступно в его карточке');
+assert.match(app, /id="cc-delete"/, 'удаление клиента доступно в его карточке');
 assert.doesNotMatch(app, /dealLayout\?\.querySelectorAll\('\[data-dealtab\]'\)/,
   'обработчики вкладок не ищутся внутри .deal-layout');
 
