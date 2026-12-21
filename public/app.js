@@ -89,15 +89,29 @@ async function api(path, opts = {}) {
   const dedupeKey = method === 'GET' || /\/files(\/|$)/.test(path)
     ? null : `${me?.login || 'anonymous'}:${method}:${path}:${bodyText}`;
   if (dedupeKey && pendingMutations.has(dedupeKey)) return pendingMutations.get(dedupeKey);
+  const active = document.activeElement;
+  const lockEl = method !== 'GET' && active && (
+    active.tagName === 'BUTTON' ||
+    (active.tagName === 'INPUT' && ['button','submit'].includes(active.type)) ||
+    active.tagName === 'SELECT'
+  ) && !active.disabled ? active : null;
+  if (lockEl) { lockEl.disabled = true; lockEl.setAttribute('aria-busy', 'true'); }
   const request = (async () => {
-    const r = await fetch(path, { method,
-      headers: { 'Content-Type':'application/json', 'X-Requested-With':'fetch' },
-      body: opts.body ? bodyText : undefined });
-    const data = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(data.error || 'Ошибка запроса');
-    if (method !== 'GET' && (/\/api\/(supply|suppliers)(\/|$)|\/api\/deals\/\d+\/supply(\/|$)/.test(path)))
-      supplyDataCache = null;
-    return data;
+    try {
+      const r = await fetch(path, { method,
+        headers: { 'Content-Type':'application/json', 'X-Requested-With':'fetch' },
+        body: opts.body ? bodyText : undefined });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(data.error || 'Ошибка запроса');
+      if (method !== 'GET' && (/\/api\/(supply|suppliers)(\/|$)|\/api\/deals\/\d+\/supply(\/|$)/.test(path)))
+        supplyDataCache = null;
+      return data;
+    } finally {
+      if (lockEl?.isConnected) {
+        lockEl.disabled = false;
+        lockEl.removeAttribute('aria-busy');
+      }
+    }
   })();
   if (dedupeKey) pendingMutations.set(dedupeKey, request);
   try { return await request; }
