@@ -105,6 +105,8 @@ assert.match(app, /\.\.\.\(hasSupply\?\[\['supply','Снабжение'\]\]:\[\]
   'вкладка снабжения появляется только на монтаже');
 assert.match(app, /\$\{hasSupply \? `<section data-pane="supply"/,
   'панель снабжения не рендерится в проектировании');
+assert.match(server, /const budgetTotal = isInstallationService\(deal\.service\)/, 'плановая смета оборудования учитывается только в монтаже');
+assert.match(server, /const paidRequests = isInstallationService\(deal\.service\)/, 'фактические закупки учитываются только в монтаже');
 assert.match(server, /if \(!isInstallationService\(deal\.service\)\) return 409/,
   'сервер запрещает снабжение для услуг, отличных от монтажа');
 assert.match(server, /isInstallationService\(d\.service\) && canAccessDeal\(user, d\)/,
