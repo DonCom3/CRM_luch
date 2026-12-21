@@ -102,6 +102,20 @@ function assert(cond, msg) { if (!cond) throw new Error('FAIL: ' + msg); console
       next_step: 'Позвонить', next_step_date: '2999-01-01', stage: 'work', contract_amount: 150000, paid: 50000,
       contract_date: '2020-01-01', contract_end_date: '2020-02-01' } });
     assert(r.status === 201, 'объект создан'); const dealId = r.data.id;
+    r = await req('/api/state');
+    const initialFinance = r.data.deals.find(d => d.id === dealId).financials;
+    assert(initialFinance.ready && initialFinance.planned_profit === 150000,
+      'плановая прибыль доступна при заполненных сумме и дате договора');
+    r = await req(`/api/deals/${dealId}/financials`, { method: 'POST', body: {
+      category: 'installation', name: 'Монтаж', planned_amount: 25000 } });
+    assert(r.status === 201, 'администратор добавляет затраты на монтаж');
+    r = await req(`/api/deals/${dealId}/financials`, { method: 'POST', body: {
+      category: 'commissioning', name: 'ПНР', planned_amount: 10000 } });
+    assert(r.status === 201, 'администратор добавляет затраты на ПНР');
+    r = await req('/api/deals/' + dealId);
+    assert(r.data.deal.financials.total_expenses === 35000
+      && r.data.deal.financials.planned_profit === 115000,
+      'прибыль пересчитывается после добавления монтажа и ПНР');
     r = await req('/api/deals', { method: 'POST', body: { title: 'Мезонин на складе', client_id: clientId,
       service: 'Монтаж', stage: 'contract', amount: 1150000, advance: 690000, paid: 460000 } });
     assert(r.status === 201, 'договор с авансом и оплатой создан');
@@ -125,6 +139,10 @@ function assert(cond, msg) { if (!cond) throw new Error('FAIL: ' + msg); console
     assert(r.status === 201, 'создана сделка для проверки прав участника'); const collabDealId = r.data.id;
     r = await req(`/api/deals/${collabDealId}/participants`, { method: 'POST', body: { login: 'Vilkov123' } });
     assert(r.status === 201 && Array.isArray(r.data.participants) && r.data.participants.some(x => x.login === 'Vilkov123'), 'менеджер добавлен участником сделки');
+    r = await req(`/api/deals/${collabDealId}/supply/requests`, { method: 'POST', body: {
+      title: 'Проблема на чужом объекте', submit: true,
+      items: [{ name: 'Тестовое оборудование', qty: 1, unit: 'шт', limit_price: 1000 }] } });
+    assert(r.status === 201, 'администратор создал ожидающую согласования заявку на объекте участника');
     r = await req('/api/deals', { method: 'POST', body: { title: 'Автосумма договора',
       service: 'Монтаж', amount: 30000, stage: 'proposal' } });
     assert(r.status === 201, 'сделка для проверки автосуммы создана'); const autoContractId = r.data.id;
@@ -202,9 +220,50 @@ function assert(cond, msg) { if (!cond) throw new Error('FAIL: ' + msg); console
     assert(r.status === 200 && r.data.role === 'manager', 'логин manager');
     const mgrPw = 'Mgr-' + crypto.randomBytes(9).toString('hex');
     await req('/api/change-password', { method: 'POST', body: { current: env.INITIAL_PASSWORD_VILKOV123, next: mgrPw } });
+    const managerCookie = cookie;
+    r = await req('/api/deals', { method: 'POST', body: { title: 'Объект менеджера — финансы',
+      service: 'Монтаж', stage: 'work', amount: 100000, contract_amount: 100000,
+      contract_date: '2026-12-01', contract_end_date: '2027-01-01' } });
+    assert(r.status === 201, 'менеджер создаёт собственный объект для проверки финансов'); const managerDealId = r.data.id;
+    r = await req(`/api/deals/${managerDealId}/financials`, { method: 'POST', body: {
+      category: 'installation', name: 'Монтаж', planned_amount: 20000 } });
+    assert(r.status === 201, 'менеджер добавляет плановые затраты на монтаж своего объекта');
+    r = await req(`/api/deals/${managerDealId}/financials`, { method: 'POST', body: {
+      category: 'cash_out', name: 'Кэш-аут бригады', planned_amount: 5000 } });
+    assert(r.status === 201, 'заявка менеджера на кэш-аут сохранена');
+    const cashOutId = r.data.id;
+    r = await req('/api/state');
+    const managerFinance = r.data.deals.find(d => d.id === managerDealId).financials;
+    assert(managerFinance.planned_profit === 80000 && managerFinance.pending_cash_out === 5000
+      && r.data.supply_signals.some(s => s.kind === 'cash_out_pending' && s.deal_id === managerDealId),
+      'не согласованный кэш-аут виден как сигнал, но не уменьшает прибыль');
+    r = await req(`/api/deal-costs/${cashOutId}/action`, { method: 'POST', body: { action: 'approve' } });
+    assert(r.status === 403, 'менеджер не может сам согласовать кэш-аут');
+    r = await req(`/api/deals/${collabDealId}/financials`, { method: 'POST', body: {
+      category: 'installation', name: 'Затраты назначенного участника', planned_amount: 1000 } });
+    assert(r.status === 201, 'назначенный участник добавляет плановые расходы к своему объекту');
+    cookie = adminCookie;
+    r = await req(`/api/deal-costs/${cashOutId}/action`, { method: 'POST', body: { action: 'approve' } });
+    assert(r.status === 200, 'администратор согласует кэш-аут менеджера');
+    r = await req(`/api/deals/${managerDealId}`);
+    assert(r.status === 200 && r.data.deal.financials.planned_profit === 75000
+      && r.data.deal.financials.cash_out === 5000,
+      'согласованный кэш-аут включается в расходы и уменьшает прибыль');
+    cookie = managerCookie;
+    r = await req('/api/state');
+    assert(!r.data.supply_signals.some(s => s.kind === 'cash_out_pending' && s.deal_id === managerDealId),
+      'после согласования сигнал ожидания кэш-аута исчезает');
     r = await req('/api/state');
     assert(!r.data.deals.some(d => d.id === dealId) && !r.data.clients.some(c => c.id === clientId)
       && !r.data.files.some(f => f.id === fileId), 'state manager не раскрывает чужие сделки, клиентов и файлы');
+    assert(r.data.supply_signals.some(s => s.deal_id === collabDealId),
+      'менеджер видит сигналы по объекту, в который он добавлен участником');
+    assert(r.data.deals.find(d => d.id === collabDealId).attention_visible === true
+      && r.data.deals.find(d => d.id === managerDealId).attention_visible === true,
+      'создатель и назначенный участник видят сигналы своих объектов');
+    assert(!r.data.deals.some(d => d.id === dealId)
+      && !r.data.supply_signals.some(s => s.deal_id === dealId),
+      'менеджер не видит чужие объекты и сигналы по ним');
     r = await req('/api/analytics');
     assert(r.status === 200 && r.data.debts.every(d => d.id !== dealId)
       && r.data.deadlines.every(d => d.id !== dealId), 'аналитика manager не раскрывает чужие суммы и сроки');

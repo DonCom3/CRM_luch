@@ -100,6 +100,14 @@ CREATE TABLE IF NOT EXISTS supply_offer_items(
   id INTEGER PRIMARY KEY, offer_id INTEGER NOT NULL REFERENCES supply_offers(id),
   request_item_id INTEGER, name TEXT NOT NULL, qty REAL NOT NULL DEFAULT 1,
   unit TEXT DEFAULT 'шт', price REAL NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS deal_cost_items(
+  id INTEGER PRIMARY KEY, deal_id INTEGER NOT NULL REFERENCES deals(id),
+  category TEXT NOT NULL CHECK(category IN ('installation','commissioning','cash_out','other')),
+  name TEXT NOT NULL, planned_amount REAL NOT NULL CHECK(planned_amount >= 0),
+  status TEXT NOT NULL DEFAULT 'approved' CHECK(status IN ('pending','approved','rejected')),
+  created_by TEXT NOT NULL, approved_by TEXT, approved_at TEXT,
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT);
+CREATE INDEX IF NOT EXISTS idx_deal_cost_items_deal ON deal_cost_items(deal_id, deleted_at, status);
 CREATE TABLE IF NOT EXISTS audit_log(
   id INTEGER PRIMARY KEY, login TEXT, action TEXT NOT NULL, entity TEXT NOT NULL,
   entity_id INTEGER, summary TEXT DEFAULT '', created_at TEXT NOT NULL);
@@ -245,6 +253,41 @@ function isStalled(d) {
   if (d.next_step_date < today()) return true;
   return (Date.now() - new Date(d.updated_at).getTime()) > 7*86400*1000;
 }
+function calculateDealProfit({ contractAmount, contractDate, stage, supplyCost, costItems }) {
+  const contractReady = Number(contractAmount) > 0 && !!contractDate && ['contract','work','done'].includes(stage);
+  const approved = (costItems || []).filter(x => x.status === 'approved');
+  const byCategory = category => approved.filter(x => x.category === category)
+    .reduce((sum, x) => sum + Number(x.planned_amount || 0), 0);
+  const equipment = Math.max(0, Number(supplyCost) || 0);
+  const installation = byCategory('installation');
+  const commissioning = byCategory('commissioning');
+  const cashOut = byCategory('cash_out');
+  const other = byCategory('other');
+  const totalExpenses = equipment + installation + commissioning + cashOut + other;
+  const pendingCashOut = (costItems || []).filter(x => x.category === 'cash_out' && x.status === 'pending')
+    .reduce((sum, x) => sum + Number(x.planned_amount || 0), 0);
+  const contract = Number(contractAmount) || 0;
+  const profit = contractReady ? contract - totalExpenses : null;
+  return { ready: contractReady, missing: contractReady ? [] : [
+      ...(!(contract > 0) ? ['сумма договора'] : []), ...(!contractDate ? ['дата заключения договора'] : []),
+      ...(!['contract','work','done'].includes(stage) ? ['стадия «Договор» или «Работы»'] : [])],
+    contract_amount: contract, equipment, installation, commissioning, cash_out: cashOut, other,
+    total_expenses: totalExpenses, planned_profit: profit,
+    margin_percent: contractReady && contract > 0 ? profit / contract * 100 : null,
+    pending_cash_out: pendingCashOut };
+}
+function dealFinancials(deal) {
+  const contractAmount = (deal.contract_amount || 0) > 0 ? deal.contract_amount
+    : (['contract','work','done'].includes(deal.stage) ? (deal.amount || 0) : 0);
+  const supply = db.prepare(`SELECT COALESCE(SUM(
+      (SELECT COALESCE(SUM(i.qty*i.price),0) FROM supply_offer_items i WHERE i.offer_id=o.id) + COALESCE(o.delivery_cost,0)
+    ),0) AS total
+    FROM supply_requests r JOIN supply_offers o ON o.id=r.selected_offer_id AND o.deleted_at IS NULL
+    WHERE r.deal_id=? AND r.deleted_at IS NULL AND r.status IN ('to_pay','paid','delivery','received')`).get(deal.id).total;
+  const items = db.prepare('SELECT * FROM deal_cost_items WHERE deal_id=? AND deleted_at IS NULL ORDER BY id').all(deal.id);
+  return { ...calculateDealProfit({ contractAmount, contractDate: deal.contract_date, stage: deal.stage,
+      supplyCost: supply, costItems: items }), cost_items: items };
+}
 function dealRow(d) {
   const docs = {};
   for (const r of db.prepare('SELECT doc_key,done FROM deal_docs WHERE deal_id=?').all(d.id)) docs[r.doc_key] = !!r.done;
@@ -273,7 +316,7 @@ function dealRow(d) {
   const deadline_alert = contractStage
     ? (daysLeft === null ? 'no_date' : daysLeft < 0 ? 'overdue' : daysLeft <= 14 ? 'soon' : '') : '';
   const to_pending = isTO && concluded && d.stage !== 'done' && d.to_done_month !== curMonth;
-  return { ...d, docs, debt, unpaid, is_to: isTO,
+  return { ...d, docs, debt, unpaid, is_to: isTO, financials: dealFinancials(d),
     contract_date_missing: contractStage && !d.contract_date,
     contract_amount_missing: contractStage && !(d.contract_amount > 0) && d.amount > 0,
     days_left: daysLeft, deadline_alert, to_pending, to_month_end: monthEnd, cur_month: curMonth, stalled: isStalled(d) };
@@ -288,6 +331,10 @@ function isParticipant(dealId, login) {
 /* Чат и документы сделки: admin — все; manager — создатель сделки или подключённый участник */
 function canAccessDeal(user, deal) {
   return user.role === 'admin' || deal.created_by === user.login || isParticipant(deal.id, user.login);
+}
+/* Сигналы внимания — персональные: только владелец объекта; admin видит все. */
+function canSeeAttentionDeal(user, deal) {
+  return canAccessDeal(user, deal); // владелец или менеджер, добавленный участником; admin — все
 }
 function canManageParticipants(user, deal) {
   return user.role === 'admin' || deal.created_by === user.login;
@@ -346,7 +393,7 @@ function presenceList() {
 /* Сигналы снабжения для баннера и аналитики: только доступные пользователю объекты */
 function supplySignals(user) {
   const deals = db.prepare('SELECT * FROM deals WHERE deleted_at IS NULL').all()
-    .filter(d => canAccessDeal(user, d));
+    .filter(d => canSeeAttentionDeal(user, d));
   const byId = new Map(deals.map(d => [d.id, d]));
   const tomorrow = addDateDays(today(), 1);
   const signals = [];
@@ -382,6 +429,11 @@ function supplySignals(user) {
       }
     }
   }
+  for (const item of db.prepare("SELECT * FROM deal_cost_items WHERE category='cash_out' AND status='pending' AND deleted_at IS NULL ORDER BY created_at DESC").all()) {
+    const deal = byId.get(item.deal_id); if (!deal) continue;
+    signals.push({ tone:'gold', kind:'cash_out_pending', deal_id: deal.id,
+      text:`Кэш-аут ${item.planned_amount.toLocaleString('ru-RU')} ₽ ждёт согласования администратора: «${deal.title}»` });
+  }
   for (const deal of deals) {
     const budget = deal.budget_amount || deal.amount || 0;
     if (!budget) continue;
@@ -412,7 +464,7 @@ function state(user) {
   const files = db.prepare('SELECT id,deal_id,stage,filename,mime,size,uploaded_by,created_at FROM deal_files WHERE deleted_at IS NULL ORDER BY created_at').all()
     .filter(f => visibleDealIds.has(f.deal_id));
   return {
-    clients, deals: deals.map(d => ({ ...dealRow(d), participants: participantsOf(d.id).map(x => x.login),
+    clients, deals: deals.map(d => ({ ...dealRow(d), attention_visible: canSeeAttentionDeal(user, d), participants: participantsOf(d.id).map(x => x.login),
       unread: unreadFor(user, d.id), can_chat: true })),
     tasks, files,
     users: db.prepare('SELECT login, role FROM users WHERE disabled=0 ORDER BY id').all(),
@@ -1510,10 +1562,74 @@ async function api(req, res, url) {
     return send(res, 200, { ok: true });
   }
 
+  /* плановая экономика объекта: снабжение считается из согласованных счетов,
+     монтаж/ПНР/прочее — из статей затрат, кэш-аут требует admin approval. */
+  m = p.match(/^\/api\/deals\/(\d+)\/financials$/);
+  if (m && method === 'POST') {
+    const deal = db.prepare('SELECT * FROM deals WHERE id=? AND deleted_at IS NULL').get(Number(m[1]));
+    if (!deal) return send(res, 404, { error: 'Объект не найден' });
+    if (!canAccessDeal(user, deal)) return send(res, 403, { error: 'Нет доступа к расходам этого объекта' });
+    const b = await readBody(req);
+    const category = str(b.category, 30);
+    if (!['installation','commissioning','cash_out','other'].includes(category))
+      return send(res, 400, { error: 'Неизвестная статья расходов' });
+    const name = str(b.name, 200);
+    const amount = Number(b.planned_amount);
+    if (!name || !Number.isFinite(amount) || amount <= 0)
+      return send(res, 400, { error: 'Укажите название и сумму расхода больше нуля' });
+    const status = category === 'cash_out' && user.role !== 'admin' ? 'pending' : 'approved';
+    const approvedBy = status === 'approved' ? user.login : null;
+    const stamp = now();
+    const result = db.prepare(`INSERT INTO deal_cost_items(deal_id,category,name,planned_amount,status,created_by,approved_by,approved_at,created_at,updated_at)
+      VALUES(?,?,?,?,?,?,?,?,?,?)`).run(deal.id, category, name, amount, status, user.login, approvedBy, status === 'approved' ? stamp : null, stamp, stamp);
+    audit(user.login, 'create', 'deal_cost_item', Number(result.lastInsertRowid),
+      `Расход «${name}» по объекту «${deal.title}»: ${amount.toLocaleString('ru-RU')} ₽ (${status})`);
+    db.prepare('INSERT INTO deal_events(deal_id,kind,text,created_by,created_at) VALUES(?,?,?,?,?)')
+      .run(deal.id, 'comment', `Плановый расход «${name}»: ${amount.toLocaleString('ru-RU')} ₽ — ${status === 'pending' ? 'ожидает согласования' : 'учтён'}.`, user.login, stamp);
+    db.prepare('UPDATE deals SET updated_at=?, updated_by=? WHERE id=?').run(stamp, user.login, deal.id);
+    if (status === 'pending') push.notifyAsync(recipients({ admins: adminLogins() }, user.login),
+      { title: deal.title, body: `Кэш-аут ${amount.toLocaleString('ru-RU')} ₽ ожидает согласования · ${user.login}`, url: `/?deal=${deal.id}`, tag: `cashout-${result.lastInsertRowid}` });
+    return send(res, 201, { financials: dealFinancials(deal), id: Number(result.lastInsertRowid) });
+  }
+  m = p.match(/^\/api\/deal-costs\/(\d+)\/action$/);
+  if (m && method === 'POST') {
+    if (user.role !== 'admin') return send(res, 403, { error: 'Согласовать кэш-аут может только администратор' });
+    const item = db.prepare('SELECT * FROM deal_cost_items WHERE id=? AND deleted_at IS NULL').get(Number(m[1]));
+    if (!item) return send(res, 404, { error: 'Расход не найден' });
+    if (item.category !== 'cash_out' || item.status !== 'pending') return send(res, 400, { error: 'Этот кэш-аут уже обработан или не требует согласования' });
+    const b = await readBody(req);
+    if (!['approve','reject'].includes(b.action)) return send(res, 400, { error: 'Неизвестное действие' });
+    const status = b.action === 'approve' ? 'approved' : 'rejected';
+    db.prepare('UPDATE deal_cost_items SET status=?,approved_by=?,approved_at=?,updated_at=? WHERE id=?')
+      .run(status, user.login, status === 'approved' ? now() : null, now(), item.id);
+    const deal = db.prepare('SELECT * FROM deals WHERE id=? AND deleted_at IS NULL').get(item.deal_id);
+    if (!deal) return send(res, 404, { error: 'Объект не найден' });
+    audit(user.login, 'update', 'deal_cost_item', item.id,
+      `Кэш-аут «${item.name}» по объекту «${deal.title}»: ${status === 'approved' ? 'согласован' : 'отклонён'}`);
+    db.prepare('INSERT INTO deal_events(deal_id,kind,text,created_by,created_at) VALUES(?,?,?,?,?)')
+      .run(deal.id, 'comment', `Кэш-аут «${item.name}» на ${item.planned_amount.toLocaleString('ru-RU')} ₽ ${status === 'approved' ? 'согласован' : 'отклонён'} администратором.`, user.login, now());
+    db.prepare('UPDATE deals SET updated_at=?, updated_by=? WHERE id=?').run(now(), user.login, deal.id);
+    return send(res, 200, { ok: true, financials: dealFinancials(deal) });
+  }
+  m = p.match(/^\/api\/deal-costs\/(\d+)$/);
+  if (m && method === 'DELETE') {
+    const item = db.prepare('SELECT * FROM deal_cost_items WHERE id=? AND deleted_at IS NULL').get(Number(m[1]));
+    if (!item) return send(res, 404, { error: 'Расход не найден' });
+    const deal = db.prepare('SELECT * FROM deals WHERE id=? AND deleted_at IS NULL').get(item.deal_id);
+    if (!deal || !canAccessDeal(user, deal)) return send(res, 403, { error: 'Нет доступа к расходам этого объекта' });
+    if (user.role !== 'admin' && item.created_by !== user.login) return send(res, 403, { error: 'Удалить свой расход может его автор или администратор' });
+    if (item.status === 'approved' && item.category === 'cash_out' && user.role !== 'admin')
+      return send(res, 403, { error: 'Согласованный кэш-аут может удалить только администратор' });
+    db.prepare('UPDATE deal_cost_items SET deleted_at=?,updated_at=? WHERE id=?').run(now(), now(), item.id);
+    audit(user.login, 'delete', 'deal_cost_item', item.id, `Удалён расход «${item.name}» объекта «${deal.title}»`);
+    return send(res, 200, { ok: true, financials: dealFinancials(deal) });
+  }
+
   /* аналитика */
   if (p === '/api/analytics' && method === 'GET') {
     const deals = db.prepare('SELECT * FROM deals WHERE deleted_at IS NULL').all()
       .filter(d => canAccessDeal(user, d)).map(dealRow);
+    const attentionDeals = deals.filter(d => canSeeAttentionDeal(user, d));
     const countBy = (arr, f) => arr.reduce((acc, x) => { const k = f(x) || 'Не указан'; acc[k] = (acc[k]||0)+1; return acc; }, {});
     return send(res, 200, {
       sources: countBy(deals, d => d.source),
@@ -1521,16 +1637,16 @@ async function api(req, res, url) {
         return { service: sv, count: ds.length, sum: ds.reduce((a,d) => a + (d.amount||0), 0),
           active: ds.filter(d => d.stage !== 'done' && d.stage !== 'refusal').length }; }),
       refusals: countBy(deals.filter(d => d.stage === 'refusal'), d => d.refusal_reason),
-      debts: deals.filter(d => d.debt > 0)
+      debts: attentionDeals.filter(d => d.debt > 0)
         .map(d => ({ id: d.id, title: d.title, debt: d.debt, contract_end_date: d.contract_end_date, next_payment_date: d.next_payment_date })),
-      deadlines: deals.filter(d => d.deadline_alert)
+      deadlines: attentionDeals.filter(d => d.deadline_alert)
         .map(d => ({ id: d.id, title: d.title, alert: d.deadline_alert, days_left: d.days_left, contract_end_date: d.contract_end_date }))
         .sort((a,b) => (a.days_left ?? 999) - (b.days_left ?? 999)),
-      to_pending: deals.filter(d => d.to_pending)
+      to_pending: attentionDeals.filter(d => d.to_pending)
         .map(d => ({ id: d.id, title: d.title, to_month_end: d.to_month_end, to_done_month: d.to_done_month })),
-      stalled: deals.filter(d => d.stalled).map(d => ({ id: d.id, title: d.title, stage: d.stage, next_step: d.next_step, next_step_date: d.next_step_date })),
+      stalled: attentionDeals.filter(d => d.stalled).map(d => ({ id: d.id, title: d.title, stage: d.stage, next_step: d.next_step, next_step_date: d.next_step_date })),
       supply: supplySignals(user),
-      prescriptions: deals.filter(d => d.prescription_deadline && d.stage !== 'done' && d.stage !== 'refusal')
+      prescriptions: attentionDeals.filter(d => d.prescription_deadline && d.stage !== 'done' && d.stage !== 'refusal')
         .sort((a,b) => a.prescription_deadline.localeCompare(b.prescription_deadline))
         .map(d => ({ id: d.id, title: d.title, deadline: d.prescription_deadline, overdue: d.prescription_deadline < today() })),
     });

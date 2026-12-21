@@ -197,7 +197,7 @@ function render() {
   const stalled = S.deals.filter(d => d.stalled).length;
   const todayStr = localDateKey();
   const tasksToday = S.tasks.filter(t => !t.done && t.due_date && t.due_date <= todayStr).length;
-  const alerts = S.deals.filter(d => d.deadline_alert || d.to_pending);
+  const alerts = S.deals.filter(d => d.attention_visible && (d.deadline_alert || d.to_pending));
   const supplyAlerts = S.supply_signals || [];
   const toPending = S.deals.filter(d => d.to_pending).length;
   const alertSig = alerts.map(d => d.id + ':' + (d.deadline_alert || '') + (d.to_pending ? ':to' : '')).join(',')
@@ -573,6 +573,22 @@ function dealForm(d = {}) {
   };
 }
 
+function dealCostForm(dealId) {
+  modal('<h2>Добавить расход по объекту</h2><div class="grid2">' +
+    field('Статья расходов', sel('cost-category', [['installation','Монтажные работы'],['commissioning','Пусконаладочные работы'],['cash_out','Кэш-аут (согласование администратора)'],['other','Прочие расходы']], 'installation')) +
+    field('Наименование / комментарий', inp('cost-name', '')) +
+    field('Планируемая сумма, ₽', inp('cost-amount', '', 'number', 'min="0.01" step="0.01"')) +
+    '</div><div class="err" id="cost-error"></div><div class="row"><button class="primary" id="cost-save">Сохранить</button><button id="cost-cancel">Отмена</button></div>', 'deal-modal');
+  $('#cost-cancel').onclick = () => dealCard(dealId);
+  $('#cost-save').onclick = async () => {
+    const button = $('#cost-save'); button.disabled = true;
+    try {
+      await api('/api/deals/' + dealId + '/financials', { method:'POST', body:{ category:$('#cost-category').value, name:$('#cost-name').value, planned_amount:$('#cost-amount').value } });
+      S = await api('/api/state'); dealCard(dealId);
+    } catch (e) { $('#cost-error').textContent = e.message; button.disabled = false; }
+  };
+}
+
 function bindDealTabNavigation(tabBar, dealLayout) {
   if (!tabBar || !dealLayout) return;
   tabBar.querySelectorAll('[data-dealtab]').forEach(b => b.onclick = () => {
@@ -590,6 +606,8 @@ async function dealCard(id) {
   const { deal: d, events, participants, can_chat, can_manage_participants } = await api('/api/deals/' + id);
   const NEXT_SVC = { 'Проектирование': ['Монтаж','монтаж','проектирования'], 'Монтаж': ['ТО','ТО','монтажа'] };
   const nextSvc = NEXT_SVC[d.service];
+  const financials = d.financials || {};
+  const costCategoryLabels = { installation: 'Монтажные работы', commissioning: 'Пусконаладочные работы', cash_out: 'Кэш-аут', other: 'Прочие расходы' };
   modal(`<button class="deal-close" id="d-close" type="button" aria-label="Закрыть карточку">×</button>
     <div class="deal-tabs">${[['object','Объект'],['chat','Чат'],['docs','Документы'],['supply','Снабжение']]
       .map(([k,l]) => `<button data-dealtab="${k}" class="${dealTab===k?'active':''}">${l}</button>`).join('')}</div>
@@ -612,6 +630,20 @@ async function dealCard(id) {
       ${d.contract_date ? '· заключён ' + d.contract_date : ''}${d.contract_end_date ? ' · окончание работ ' + d.contract_end_date : ''}
       · аванс ${money(d.advance)} · оплачено ${money(d.paid)}
       ${d.next_payment_date ? '· следующий платёж ' + d.next_payment_date : ''}</div>
+    <h3 class="sec">Планируемая прибыль объекта</h3>
+    ${financials.ready ? '<div class="financial-summary">' +
+      '<div>Договор: <b>' + money(financials.contract_amount) + '</b></div>' +
+      '<div>Оборудование и материалы (согласованное снабжение): ' + money(financials.equipment) + '</div>' +
+      '<div>Монтажные работы: ' + money(financials.installation) + '</div>' +
+      '<div>Пусконаладочные работы: ' + money(financials.commissioning) + '</div>' +
+      '<div>Согласованный кэш-аут: ' + money(financials.cash_out) + '</div>' +
+      '<div>Прочие расходы: ' + money(financials.other) + '</div>' +
+      '<div>Всего расходов: <b>' + money(financials.total_expenses) + '</b></div>' +
+      '<div style="margin-top:6px;font-size:1.08em">Планируемая прибыль: <b class="' + (financials.planned_profit < 0 ? 'overdue' : '') + '">' + money(financials.planned_profit) + '</b> · рентабельность ' + Number(financials.margin_percent).toFixed(1) + '%</div></div>'
+      : '<div class="muted">Расчёт пока недоступен. Заполните: ' + (financials.missing || ['сумму договора','дату заключения договора']).join(', ') + '.</div>'}
+    ${financials.pending_cash_out > 0 ? '<div class="overdue">Ожидает согласования кэш-аут: ' + money(financials.pending_cash_out) + '. До решения администратора в расходах и прибыли не учитывается.</div>' : ''}
+    ${can_chat ? '<button class="small" id="d-add-cost">+ Добавить расход</button>' : ''}
+    ${(financials.cost_items || []).map(x => '<div class="row" style="gap:8px;align-items:center"><span style="flex:1">' + esc(costCategoryLabels[x.category] || x.category) + ': ' + esc(x.name) + ' · ' + money(x.planned_amount) + ' <span class="muted">· ' + (x.status === 'pending' ? 'ожидает согласования' : x.status === 'rejected' ? 'отклонён' : 'учтён') + '</span></span>' + (x.status === 'pending' && me.role === 'admin' ? '<button class="small primary" data-cost-action="approve" data-cost-id="' + x.id + '">Согласовать</button><button class="small danger" data-cost-action="reject" data-cost-id="' + x.id + '">Отклонить</button>' : '') + ((me.role === 'admin' || x.created_by === me.login) && !(x.category === 'cash_out' && x.status === 'approved' && me.role !== 'admin') ? '<button class="small danger" data-cost-del="' + x.id + '">Удалить</button>' : '') + '</div>').join('')}
     <div>${d.debt > 0 ? `<b class="overdue">Долг клиента: ${money(d.debt)}</b> (срок по договору наступил, оплата не закрыта)`
       : d.unpaid > 0 ? `К получению по договору: ${money(d.unpaid)} — долгом станет после ${d.is_to ? 'выполнения ТО и конца месяца' : 'даты окончания работ'}`
       : 'Долга нет'}</div>
@@ -691,6 +723,21 @@ async function dealCard(id) {
   const dealLayout = $('.deal-layout');
   const dealTabs = $('.deal-tabs');
   bindDealTabNavigation(dealTabs, dealLayout);
+  const addCostBtn = $('#d-add-cost');
+  if (addCostBtn) addCostBtn.onclick = () => dealCostForm(id);
+  document.querySelectorAll('[data-cost-action]').forEach(button => button.onclick = async () => {
+    const action = button.dataset.costAction;
+    if (!confirm(action === 'reject' ? 'Отклонить этот кэш-аут?' : 'Согласовать этот кэш-аут?')) return;
+    try { await api('/api/deal-costs/' + button.dataset.costId + '/action', { method:'POST', body:{ action } });
+      S = await api('/api/state'); dealCard(id);
+    } catch (e) { alert(e.message); }
+  });
+  document.querySelectorAll('[data-cost-del]').forEach(button => button.onclick = async () => {
+    if (!confirm('Удалить эту статью расходов?')) return;
+    try { await api('/api/deal-costs/' + button.dataset.costDel, { method:'DELETE' });
+      S = await api('/api/state'); dealCard(id);
+    } catch (e) { alert(e.message); }
+  });
   document.querySelectorAll('[data-file-view]').forEach(el => el.onclick = e => {
     e.preventDefault();
     const f = (S.files || []).find(x => x.id === Number(el.dataset.fileView));
@@ -1454,16 +1501,16 @@ async function viewAnalytics() {
   };
   const periodSupplySignals = ((a.supply || {}).signals || []).filter(x => periodDealIds.has(x.deal_id));
   const signals = [];
-  for (const d of periodDeadlines) signals.push({ tone: d.alert === 'overdue' ? 'red' : 'gold',
+  for (const d of periodDeadlines) signals.push({ tone: d.alert === 'overdue' ? 'red' : 'gold', deal_id: d.id,
     text: d.alert === 'overdue' ? `Срок договора истёк: «${d.title}» — нужно ДС о продлении сроков`
       : d.alert === 'no_date' ? `Нет даты окончания договора: «${d.title}»`
       : `До конца договора ${d.days_left} дн.: «${d.title}»` });
-  for (const d of periodToPending) signals.push({ tone: 'red',
+  for (const d of periodToPending) signals.push({ tone: 'red', deal_id: d.id,
     text: `ТО за месяц не выполнено: «${d.title}» — выполнить до ${d.to_month_end}` });
-  for (const d of periodDebts) signals.push({ tone: 'red', text: `Долг клиента ${money(d.debt)}: «${d.title}»` });
-  for (const d of periodStalled) signals.push({ tone: 'gold', text: `Завис объект: «${d.title}» (${STAGE_LABELS[d.stage]})` });
+  for (const d of periodDebts) signals.push({ tone: 'red', deal_id: d.id, text: `Долг клиента ${money(d.debt)}: «${d.title}»` });
+  for (const d of periodStalled) signals.push({ tone: 'gold', deal_id: d.id, text: `Завис объект: «${d.title}» (${STAGE_LABELS[d.stage]})` });
   for (const x of periodSupplySignals) signals.push({ tone: x.tone, text: x.text });
-  for (const d of periodPrescriptions.filter(x => x.overdue)) signals.push({ tone: 'red',
+  for (const d of periodPrescriptions.filter(x => x.overdue)) signals.push({ tone: 'red', deal_id: d.id,
     text: `Предписание МЧС просрочено: «${d.title}» — срок был ${d.deadline}` });
   const signalSig = signals.map(s => s.tone + ':' + s.text).join('|');
 
@@ -1554,7 +1601,7 @@ async function viewAnalytics() {
           <b class="j-num">${x.count} · ${money(x.sum)}</b></div>`).join('')}
       </section>
       <section class="j-panel glass"><h2>Сигналы Джарвиса</h2>
-        ${signals.length ? signals.map(s => `<div class="j-signal ${s.tone} ${signalSig !== prevSignalSig ? 'signal-enter' : ''}">${esc(s.text)}</div>`).join('')
+        ${signals.length ? signals.map(s => `<div class="j-signal ${s.tone} ${signalSig !== prevSignalSig ? 'signal-enter' : ''}" ${s.deal_id ? `data-signal-deal="${s.deal_id}" role="button" tabindex="0" title="Открыть объект"` : ''}>${esc(s.text)}</div>`).join('')
           : '<div class="muted">Сигналов нет: сроки, ТО и долги под контролем.</div>'}
         <h2 style="margin-top:18px">Радар сроков</h2>
         ${radar.length ? radar.map(r => `<div class="row"><span style="flex:1">${esc(r.title)}
@@ -1579,6 +1626,11 @@ async function viewAnalytics() {
   animateNumbers($('#view'));
   prevSignalSig = signalSig;
   document.querySelectorAll('[data-period]').forEach(b => b.onclick = () => { analyticsPeriod = b.dataset.period; viewAnalytics(); });
+  document.querySelectorAll('[data-signal-deal]').forEach(el => {
+    const open = () => { dealTab = 'object'; dealCard(Number(el.dataset.signalDeal)); };
+    el.onclick = open;
+    el.onkeydown = event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); open(); } };
+  });
   document.querySelectorAll('.j-stage, .ring-seg').forEach(el => el.onclick = () => {
     const x = stageData.find(s => s.stage === el.dataset.stage);
     if (x) $('#j-stage-info').innerHTML = `<b>${x.label}</b>: ${x.count} объектов · ${money(x.sum)}`;
