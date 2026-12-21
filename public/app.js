@@ -968,9 +968,11 @@ function offerForm(deal, data, req, draft = null) {
   }).filter(x => x.name);
   renderEditor(items);
   if (draft?.file) {
-    const transfer = new DataTransfer();
-    transfer.items.add(draft.file);
-    $('#of-file').files = transfer.files;
+    try {
+      const transfer = new DataTransfer();
+      transfer.items.add(draft.file);
+      $('#of-file').files = transfer.files;
+    } catch { /* браузер может запретить восстановление FileList; цены и строки КП всё равно сохраняются */ }
   }
   $('#of-cancel').onclick = () => { dealTab = 'supply'; dealCard(deal.id); };
   $('#of-new-supplier').onclick = () => supplierForm({}, deal.id, {
