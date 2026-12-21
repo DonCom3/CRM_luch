@@ -464,7 +464,7 @@ function state(user) {
   const files = db.prepare('SELECT id,deal_id,stage,filename,mime,size,uploaded_by,created_at FROM deal_files WHERE deleted_at IS NULL ORDER BY created_at').all()
     .filter(f => visibleDealIds.has(f.deal_id));
   return {
-    clients, deals: deals.map(d => ({ ...dealRow(d), participants: participantsOf(d.id).map(x => x.login),
+    clients, deals: deals.map(d => ({ ...dealRow(d), attention_visible: canSeeAttentionDeal(user, d), participants: participantsOf(d.id).map(x => x.login),
       unread: unreadFor(user, d.id), can_chat: true })),
     tasks, files,
     users: db.prepare('SELECT login, role FROM users WHERE disabled=0 ORDER BY id').all(),
