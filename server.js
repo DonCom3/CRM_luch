@@ -440,7 +440,7 @@ function dealFinancials(deal) {
     : (['contract','work','done'].includes(deal.stage) ? (deal.amount || 0) : 0);
   const budgetItems = db.prepare('SELECT * FROM deal_budget_items WHERE deal_id=? AND deleted_at IS NULL ORDER BY id').all(deal.id);
   const activeStatuses = ['pending','approved','rfq','competitive','invoice_pending','to_pay','paid','delivery','received'];
-  const requests = isInstallationService(deal.service) ? db.prepare(`SELECT * FROM supply_requests WHERE deal_id=? AND deleted_at IS NULL
+  const requests = db.prepare(`SELECT * FROM supply_requests WHERE deal_id=? AND deleted_at IS NULL
     AND status IN (${activeStatuses.map(() => '?').join(',')}) ORDER BY id`).all(deal.id, ...activeStatuses)
     .map(request => {
       const items = db.prepare('SELECT * FROM supply_request_items WHERE request_id=? ORDER BY id').all(request.id);
