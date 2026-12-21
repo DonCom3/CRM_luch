@@ -87,7 +87,7 @@ async function api(path, opts = {}) {
     body: opts.body ? JSON.stringify(opts.body) : undefined });
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(data.error || 'Ошибка запроса');
-  if (opts.method && opts.method.toUpperCase() !== 'GET' && /\/api\/(supply|suppliers)(\/|$)/.test(url))
+  if (opts.method && opts.method.toUpperCase() !== 'GET' && /\/api\/(supply|suppliers)(\/|$)/.test(path))
     supplyDataCache = null;
   return data;
 }
