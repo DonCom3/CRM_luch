@@ -1276,6 +1276,7 @@ function clientCard(c) {
 }
 
 function clientForm(c = {}) {
+  if (c.id && !canManageClientUI(c)) return alert('Изменять клиента может администратор или создатель связанной сделки.');
   modal(`<h2>${c.id ? 'Клиент' : 'Новый клиент'}</h2><div class="grid2">
     ${field('Название *', inp('c-name', c.name, 'text', 'maxlength="200"'))}
     ${field('Контактное лицо', inp('c-contact', c.contact, 'text', 'maxlength="100"'))}
