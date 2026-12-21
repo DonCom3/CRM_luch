@@ -104,6 +104,7 @@ function assert(cond, msg) { if (!cond) throw new Error('FAIL: ' + msg); console
     assert(r.data.deals[0].debt === 100000 && r.data.deals[0].deadline_alert === 'overdue' && r.data.deals[0].docs.plan === true,
       'долг только после срока договора, просрочка срока сигнализируется');
     r = await req('/api/analytics');
+    console.log('DEBUG analytics', JSON.stringify({ sources: r.data.sources, debts: r.data.debts, deadlines: r.data.deadlines }));
     assert(r.data.sources['Сайт'] === 1 && r.data.debts.length === 1 && r.data.deadlines.length === 1, 'аналитика работает');
     r = await req('/api/deals', { method: 'POST', body: { title: 'ТО Тест', client_id: clientId, service: 'ТО',
       stage: 'work', contract_amount: 20000, paid: 0, contract_date: '2020-01-01' } });
