@@ -198,10 +198,10 @@ function render() {
         </div>
       </div>
       <div class="top-meta">
-        <span class="user-chip" id="profile-btn" role="button" tabindex="0" title="Открыть настройки профиля" aria-label="Профиль пользователя">
+        <button type="button" class="user-chip" id="profile-btn" title="Открыть настройки профиля" aria-label="Профиль пользователя">
           <span class="avatar">${esc(me.login.slice(0,2).toUpperCase())}</span>
           <span class="user-details"><b>${esc(me.login)}</b><small>${me.role === 'admin' ? 'Администратор' : 'Менеджер'}</small></span>
-        </span>
+        </button>
       </div>
       <div class="top-actions">
         ${animSwitchHtml()}
@@ -227,7 +227,6 @@ ${tab === 'funnel' ? `<div class="stats">
   </div>`;
   const openProfile = () => profileForm();
   $('#profile-btn').onclick = openProfile;
-  $('#profile-btn').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openProfile(); } };
   $('#logout').onclick = async () => {
     try {
       const currentSub = pushReg ? await pushReg.pushManager.getSubscription() : null;
