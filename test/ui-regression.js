@@ -125,6 +125,8 @@ assert.match(server, /\.filter\(d => canSeeAttentionDeal\(user, d\)\)/,
   'сигналы снабжения сохраняют фильтр доступа к объекту');
 assert.match(styles, /Unified native header \(single source of truth\)/,
   'единая финальная сетка шапки переопределяет устаревшие стили');
+assert.doesNotMatch(styles, /header\.top #push-ui\{grid-column:2;grid-row:2|header\.top #logout\{grid-column:3;grid-row:2/,
+  'устаревшие мобильные grid-координаты не конфликтуют с новой сеткой шапки');
 assert.match(styles, /header\.top \.top-actions:has\(#push-ui:empty\)/,
   'шапка не оставляет пустую колонку, если пуш-уведомления недоступны');
 assert.doesNotMatch(styles, /CRM header: aligned desktop and mobile layout|Native, compact CRM header/,
