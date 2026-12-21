@@ -174,8 +174,12 @@ ${tab === 'funnel' ? `<div class="stats">
     <div id="view"></div>
   </div>`;
   $('#logout').onclick = async () => {
-    try { await api('/api/logout', { method:'POST' }); }
-    finally {
+    try {
+      const currentSub = pushReg ? await pushReg.pushManager.getSubscription() : null;
+      if (currentSub) await api('/api/push/unsubscribe', { method: 'POST', body: { endpoint: currentSub.endpoint } });
+      await api('/api/logout', { method:'POST' });
+    } finally {
+      pushSyncedEndpoint = null; pushSyncedUser = null;
       stopChatPolling();
       if (chatsTimer) { clearInterval(chatsTimer); chatsTimer = null; }
       if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null; }
@@ -222,7 +226,7 @@ function urlB64ToUint8(b64) {
   const raw = atob((b64 + pad).replace(/-/g, '+').replace(/_/g, '/'));
   return Uint8Array.from([...raw].map(c => c.charCodeAt(0)));
 }
-let pushReg = null, pushRegPromise = null, pushSyncedEndpoint = null;
+let pushReg = null, pushRegPromise = null, pushSyncedEndpoint = null, pushSyncedUser = null;
 async function initPushUI() {
   const box = $('#push-ui');
   if (!box) return;
@@ -255,10 +259,15 @@ async function initPushUI() {
     }
     if (sub) {
       /* Сервер синхронизируется один раз на каждую локальную подписку. */
-      if (pushSyncedEndpoint !== sub.endpoint) {
+      if (pushSyncedEndpoint !== sub.endpoint || pushSyncedUser !== me.login) {
         pushSyncedEndpoint = sub.endpoint;
+        pushSyncedUser = me.login;
         api('/api/push/subscribe', { method: 'POST', body: { subscription: sub.toJSON() } })
-          .catch(() => { if (pushSyncedEndpoint === sub.endpoint) pushSyncedEndpoint = null; });
+          .catch(() => {
+            if (pushSyncedEndpoint === sub.endpoint && pushSyncedUser === me.login) {
+              pushSyncedEndpoint = null; pushSyncedUser = null;
+            }
+          });
       }
       box.innerHTML = `<button class="small" id="push-btn" title="Нажмите, чтобы отключить на этом устройстве">🔔 Уведомления включены</button>
         <button class="small" id="push-test" title="Отправить тестовое уведомление себе">Тест</button>`;
@@ -274,7 +283,7 @@ async function initPushUI() {
         try {
           await api('/api/push/unsubscribe', { method: 'POST', body: { endpoint: sub.endpoint } });
           await sub.unsubscribe();
-          pushSyncedEndpoint = null;
+          pushSyncedEndpoint = null; pushSyncedUser = null;
         } catch (e) { alert(e.message); }
         renderBtn();
       };
@@ -288,7 +297,7 @@ async function initPushUI() {
           const newSub = await pushReg.pushManager.subscribe(
             { userVisibleOnly: true, applicationServerKey: urlB64ToUint8(public_key) });
           await api('/api/push/subscribe', { method: 'POST', body: { subscription: newSub.toJSON() } });
-          pushSyncedEndpoint = newSub.endpoint;
+          pushSyncedEndpoint = newSub.endpoint; pushSyncedUser = me.login;
           renderBtn();
           api('/api/push/test', { method: 'POST' }).catch(() => {});
         } catch (e) {
