@@ -258,13 +258,16 @@ function dealRow(d) {
   let debt = 0;
   if (concluded && !isTO && unpaid > 0 && (d.stage === 'done' || (d.contract_end_date && d.contract_end_date < today()))) debt = unpaid;
   if (concluded && isTO && unpaid > 0 && d.to_done_month && d.to_done_month <= prevMonth) debt = unpaid;
+  const contractStage = !isTO && ['contract','work'].includes(d.stage);
   const daysLeft = d.contract_end_date
     ? Math.round((Date.parse(`${d.contract_end_date}T00:00:00.000Z`) - Date.parse(`${today()}T00:00:00.000Z`)) / 864e5)
     : null;
-  const deadline_alert = (!isTO && concluded && d.stage !== 'done')
+  const deadline_alert = contractStage
     ? (daysLeft === null ? 'no_date' : daysLeft < 0 ? 'overdue' : daysLeft <= 14 ? 'soon' : '') : '';
   const to_pending = isTO && concluded && d.stage !== 'done' && d.to_done_month !== curMonth;
-  return { ...d, docs, debt, unpaid, is_to: isTO, contract_date_missing: concluded && !d.contract_date,
+  return { ...d, docs, debt, unpaid, is_to: isTO,
+    contract_date_missing: contractStage && !d.contract_date,
+    contract_amount_missing: contractStage && !(d.contract_amount > 0) && d.amount > 0,
     days_left: daysLeft, deadline_alert, to_pending, to_month_end: monthEnd, cur_month: curMonth, stalled: isStalled(d) };
 }
 /* ---------- чат сделки: участники, доступ, непрочитанные ---------- */
