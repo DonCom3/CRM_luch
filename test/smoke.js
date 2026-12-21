@@ -31,6 +31,12 @@ function assert(cond, msg) { if (!cond) throw new Error('FAIL: ' + msg); console
       try { const r = await fetch(base + '/api/health'); if (r.ok) break; } catch {}
       await new Promise(r => setTimeout(r, 200));
     }
+    const publicHtml = await fetch(base + '/', { redirect: 'manual' });
+    assert(publicHtml.status === 200 && publicHtml.headers.get('content-security-policy')
+      && publicHtml.headers.get('x-frame-options') === 'DENY', 'главная HTML-страница отдаёт CSP и защитные заголовки');
+    const publicKp = await fetch(base + '/kp-generator.html', { redirect: 'manual' });
+    assert(publicKp.status === 302 && publicKp.headers.get('location') === '/',
+      'генератор КП перенаправляет на вход без сессии');
     let r = await req('/api/login', { method: 'POST', body: { login: 'KVV123', password: 'wrong' } });
     assert(r.status === 401, 'неверный пароль отклонён');
     r = await req('/api/login', { method: 'POST', body: { login: 'KVV123', password: env.INITIAL_PASSWORD_KVV123 } });
@@ -55,6 +61,14 @@ function assert(cond, msg) { if (!cond) throw new Error('FAIL: ' + msg); console
       next_step: 'Позвонить', next_step_date: '2999-01-01', stage: 'work', contract_amount: 150000, paid: 50000,
       contract_date: '2020-01-01', contract_end_date: '2020-02-01' } });
     assert(r.status === 201, 'объект создан'); const dealId = r.data.id;
+    r = await req(`/api/deals/${dealId}/files`, { method: 'POST', body: {
+      filename: 'test-upload.html', mime: 'text/html', stage: 'work',
+      data_base64: Buffer.from('<script>document.body.innerHTML="xss"</script>').toString('base64') } });
+    assert(r.status === 201, 'HTML-документ прикреплён к своей сделке'); const fileId = r.data.id;
+    const htmlView = await fetch(base + `/api/files/${fileId}/view`, { headers: { Cookie: cookie } });
+    const htmlCsp = htmlView.headers.get('content-security-policy') || '';
+    assert(htmlView.status === 200 && htmlCsp.includes('sandbox') && !htmlCsp.includes('allow-scripts'),
+      'HTML-документ открывается только в CSP sandbox без выполнения скриптов');
     r = await req('/api/deals/' + dealId, { method: 'PUT', body: { stage: 'refusal' } });
     assert(r.status === 400, 'отказ без причины отклонён');
     r = await req(`/api/deals/${dealId}/events`, { method: 'POST', body: { kind: 'call', text: 'Обсудили обследование' } });
@@ -112,6 +126,24 @@ function assert(cond, msg) { if (!cond) throw new Error('FAIL: ' + msg); console
     assert(r.status === 200 && r.data.role === 'manager', 'логин manager');
     const mgrPw = 'Mgr-' + crypto.randomBytes(9).toString('hex');
     await req('/api/change-password', { method: 'POST', body: { current: env.INITIAL_PASSWORD_VILKOV123, next: mgrPw } });
+    r = await req('/api/state');
+    assert(!r.data.deals.some(d => d.id === dealId) && !r.data.clients.some(c => c.id === clientId)
+      && !r.data.files.some(f => f.id === fileId), 'state manager не раскрывает чужие сделки, клиентов и файлы');
+    r = await req('/api/deals/' + dealId);
+    assert(r.status === 403, 'manager не читает карточку чужой сделки');
+    r = await req('/api/deals/' + dealId, { method: 'PUT', body: { title: 'Несанкционированное изменение' } });
+    assert(r.status === 403, 'manager не изменяет чужую сделку');
+    r = await req('/api/deals/' + dealId, { method: 'DELETE' });
+    assert(r.status === 403, 'manager не удаляет чужую сделку');
+    r = await req(`/api/deals/${dealId}/files`, { method: 'POST', body: {
+      filename: 'forbidden.txt', mime: 'text/plain', data_base64: Buffer.from('x').toString('base64') } });
+    assert(r.status === 403, 'manager не загружает файлы в чужую сделку');
+    r = await req('/api/files/' + fileId);
+    assert(r.status === 403, 'manager не скачивает чужие файлы');
+    r = await req('/api/files/' + fileId, { method: 'DELETE' });
+    assert(r.status === 403, 'manager не удаляет чужие файлы');
+    r = await req('/api/clients/' + clientId, { method: 'DELETE' });
+    assert(r.status === 403, 'manager не удаляет чужого клиента');
     r = await req('/api/audit');
     assert(r.data.scope === 'own' && r.data.rows.every(x => x.login === 'Vilkov123'), 'manager видит только свои действия');
     r = await req('/api/users');
