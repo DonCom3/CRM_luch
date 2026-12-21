@@ -363,7 +363,7 @@ function viewFunnel() {
         ${d.to_pending ? `<span class="badge red">ТО за месяц не выполнено, до ${d.to_month_end}</span>` : ''}</div>
         <div class="m">${esc(d.address)}${d.area ? ' · ' + d.area + ' м²' : ''}</div>
         ${(me.role === 'admin' || d.created_by === me.login) ? `<div class="m stage-quick"><span class="muted">Стадия:</span>
-          <select data-stage-quick="${d.id}" aria-label="Быстро изменить стадию" onclick="event.stopPropagation()">
+          <select data-stage-quick="${d.id}" aria-label="Быстро изменить стадию">
             ${S.meta.stages.map(st => `<option value="${st}" ${st===d.stage?'selected':''}>${STAGE_LABELS[st]}</option>`).join('')}
           </select></div>` : ''}
         <div class="m"><b>${money(d.amount)}</b>${d.debt > 0 ? ` · долг <span class="overdue">${money(d.debt)}</span>` : ''}</div>
