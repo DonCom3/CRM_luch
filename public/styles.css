@@ -148,7 +148,11 @@ label{font-size:12px;color:var(--fg-muted);display:block;margin:10px 0 4px}
   background:var(--bg-elev-2);color:var(--accent);
   box-shadow:inset 2px 0 0 var(--accent);font-weight:600;
 }
-.tabs button .ic{width:24px;height:24px;display:grid;place-items:center;line-height:1;color:inherit;transition:color .18s ease,transform .18s ease}\n.tabs button .ic svg{display:block;width:21px;height:21px}\n.tabs button:hover .ic{transform:translateY(-1px)}\n.tabs button.active .ic{color:var(--accent-hover)}\n.tabs button .nav-label{line-height:1.15}
+.tabs button .ic{width:24px;height:24px;display:grid;place-items:center;line-height:1;color:inherit;transition:color .18s ease,transform .18s ease}
+.tabs button .ic svg{display:block;width:21px;height:21px}
+.tabs button:hover .ic{transform:translateY(-1px)}
+.tabs button.active .ic{color:var(--accent-hover)}
+.tabs button .nav-label{line-height:1.15}
 
 /* ===== 8. Тулбар и канбан ===== */
 .toolbar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:10px 0}
@@ -785,7 +789,9 @@ input[type="file"]::file-selector-button:hover{border-color:var(--accent);color:
     font-size:9px;white-space:nowrap;
   }
   .anim-switch button{height:30px;padding:0 9px;font-size:11px;white-space:nowrap}
-  .tabs button .ic{width:22px;height:22px;flex:0 0 22px}\n  .tabs button .ic svg{width:20px;height:20px}\n  .tabs button .nav-label{font-size:9px;line-height:1}
+  .tabs button .ic{width:22px;height:22px;flex:0 0 22px}
+  .tabs button .ic svg{width:20px;height:20px}
+  .tabs button .nav-label{font-size:9px;line-height:1}
   .tabs button.active{box-shadow:inset 0 3px 0 #b18b3b}
   .tab-badge{top:0;right:calc(50% - 24px)}
   header.top{flex-wrap:wrap;gap:9px;padding:10px 12px}
