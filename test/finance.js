@@ -13,6 +13,52 @@ const sandbox = {};
 vm.runInNewContext(source + '\nglobalThis.calculateDealProfit = calculateDealProfit;', sandbox);
 const calc = sandbox.calculateDealProfit;
 
+const supplyStart = server.indexOf('function calculateSupplyCost(');
+assert.notEqual(supplyStart, -1, 'расчёт снабжения вынесен в чистую функцию');
+const supplyEnd = server.indexOf('\nfunction dealFinancials(', supplyStart);
+assert.notEqual(supplyEnd, -1, 'расчёт снабжения имеет явную границу');
+const supplySandbox = {};
+vm.runInNewContext(server.slice(supplyStart, supplyEnd)
+  + '\nglobalThis.calculateSupplyCost = calculateSupplyCost;', supplySandbox);
+const supplyCalc = supplySandbox.calculateSupplyCost;
+const supplyResult = supplyCalc({
+  budgetItems: [
+    { id: 1, qty: 10, limit_price: 100 },
+    { id: 2, qty: 5, limit_price: 30 }
+  ],
+  requests: [
+    { id: 10, status: 'invoice_pending', selected_offer_id: 7,
+      items: [
+        { id: 101, budget_item_id: 1, qty: 10, limit_price: 100 },
+        { id: 102, qty: 2, limit_price: 50 }
+      ],
+      selected_offer: { id: 7, delivery_cost: 50, items: [
+        { request_item_id: 101, qty: 10, price: 80 }
+      ] } },
+    { id: 11, status: 'pending', items: [
+      { id: 103, budget_item_id: null, qty: 2, limit_price: 200 }
+    ] },
+    { id: 12, status: 'draft', items: [
+      { id: 104, qty: 100, limit_price: 999 }
+    ] },
+    { id: 13, status: 'rejected', items: [
+      { id: 105, qty: 100, limit_price: 999 }
+    ] }
+  ]
+});
+assert.equal(supplyResult.selected_offers, 850,
+  'выбранный счёт учитывается ещё на этапе invoice_pending вместе с доставкой');
+assert.equal(supplyResult.request_estimates, 300,
+  'активные заявки без выбранного поставщика учитываются по сметной цене');
+assert.equal(supplyResult.unrequested_budget, 150,
+  'позиции сметы без активной заявки включаются в план');
+assert.equal(supplyResult.total, 1300,
+  'снабжение считает выбранные счета и сметные остатки без дублей');
+assert.match(server, /status IN \(\$\{activeStatuses\.map\(\(\) => '\?'\)\.join\(','\)\}\)/,
+  'финансовый расчёт загружает активные статусы снабжения');
+assert.match(server, /supplyCost: supply\.total/,
+  'снабжение передаётся в расчёт планируемой прибыли');
+
 const result = calc({
   contractAmount: 1000000, contractDate: '2026-12-01', stage: 'work', supplyCost: 200000,
   costItems: [
