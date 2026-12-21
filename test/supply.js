@@ -60,7 +60,7 @@ async function subscribePush(who, name) {
     await subscribePush('mgr', 'mgr');
     await subscribePush('outsider', 'outsider');
 
-    let r = await req('admin', '/api/clients', { method: 'POST',
+    let r = await req('mgr', '/api/clients', { method: 'POST',
       body: { name: 'ООО ГТЛС Тест', phone: '+7 900 000-00-00' } });
     const clientId = r.data.id;
     r = await req('mgr', '/api/deals', { method: 'POST', body: { title: 'Мезонин тест',
