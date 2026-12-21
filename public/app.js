@@ -134,6 +134,10 @@ function renderAuth(error = '', mustChange = false) {
 }
 
 function clientName(id) { const c = S.clients.find(c => c.id === id); return c ? c.name : ''; }
+function canManageClientUI(c) {
+  return !!c && (me?.role === 'admin' || c.created_by === me?.login ||
+    S.deals.some(d => d.client_id === c.id && d.created_by === me?.login));
+}
 function render() {
   const active = S.deals.filter(d => d.stage !== 'done' && d.stage !== 'refusal');
   const funnelSum = active.reduce((s,d) => s + (d.amount||0), 0);
