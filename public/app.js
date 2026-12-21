@@ -656,11 +656,23 @@ async function dealCard(id) {
       '<div style="margin-top:6px"><b>Прогноз по текущему снабжению:</b> расходы ' + money(financials.forecast_total_expenses) +
         ' · прибыль <b class="' + (financials.forecast_profit < 0 ? 'overdue' : '') + '">' + money(financials.forecast_profit) +
         '</b> · рентабельность ' + Number(financials.forecast_margin_percent).toFixed(1) + '%</div>' +
-      '<div class="muted" style="margin-top:8px">Фактическая прибыль пока не рассчитывается: в CRM нет отдельного учёта фактически оплаченных затрат. План и прогноз не являются фактом.</div></div>'
+      (financials.actual_snapshot
+        ? '<div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--line)"><b>Фактическая прибыль зафиксирована</b>' +
+          '<div>Расходы по оплаченным закупкам и затратам: ' + money(financials.actual_snapshot.actual_expenses) + '</div>' +
+          '<div>Фактическая прибыль: <b>' + money(financials.actual_snapshot.actual_profit) + '</b> · рентабельность ' + Number(financials.actual_snapshot.actual_profit / financials.actual_snapshot.contract_amount * 100).toFixed(1) + '%</div>' +
+          '<div class="muted">Зафиксировано ' + new Date(financials.actual_snapshot.created_at).toLocaleString('ru-RU') +
+          ' · задач завершено: ' + financials.actual_snapshot.task_count + '</div>' +
+          (financials.actual_snapshot.adjustment_reason ? '<div class="muted">Последняя корректировка: ' + esc(financials.actual_snapshot.adjustment_reason) + '</div>' : '') +
+          (me.role === 'admin' ? '<button class="small" id="d-actual-correction">Корректировать факт</button>' : '') +
+          '</div>'
+        : (d.stage === 'done'
+          ? '<div class="muted" style="margin-top:8px">Фактическая прибыль ещё не зафиксирована. ' +
+            (me.role === 'admin' ? '<button class="small primary" id="d-actual-finalize">Зафиксировать факт</button>' : 'Ожидается фиксация администратором.') + '</div>'
+          : '<div class="muted" style="margin-top:8px">Фактическая прибыль будет зафиксирована после закрытия объекта и завершения всех его задач. Учитываются только оплаченные закупки и расходы.</div>')) + '</div>'
       : '<div class="muted">Расчёт пока недоступен. Заполните: ' + (financials.missing || ['сумму договора','дату заключения договора']).join(', ') + '.</div>'}
     ${financials.pending_cash_out > 0 ? '<div class="overdue">Ожидает согласования кэш-аут: ' + money(financials.pending_cash_out) + '. До решения администратора в расходах и прибыли не учитывается.</div>' : ''}
     ${can_chat ? '<button class="small" id="d-add-cost">+ Добавить расход</button>' : ''}
-    ${(financials.cost_items || []).map(x => '<div class="row" style="gap:8px;align-items:center"><span style="flex:1">' + esc(costCategoryLabels[x.category] || x.category) + ': ' + esc(x.name) + ' · ' + money(x.planned_amount) + ' <span class="muted">· ' + (x.status === 'pending' ? 'ожидает согласования' : x.status === 'rejected' ? 'отклонён' : 'учтён') + '</span></span>' + (x.status === 'pending' && me.role === 'admin' ? '<button class="small primary" data-cost-action="approve" data-cost-id="' + x.id + '">Согласовать</button><button class="small danger" data-cost-action="reject" data-cost-id="' + x.id + '">Отклонить</button>' : '') + ((me.role === 'admin' || x.created_by === me.login) && !(x.category === 'cash_out' && x.status === 'approved' && me.role !== 'admin') ? '<button class="small danger" data-cost-del="' + x.id + '">Удалить</button>' : '') + '</div>').join('')}
+    ${(financials.cost_items || []).map(x => '<div class="row" style="gap:8px;align-items:center"><span style="flex:1">' + esc(costCategoryLabels[x.category] || x.category) + ': ' + esc(x.name) + ' · ' + money(x.planned_amount) + ' <span class="muted">· ' + (x.status === 'pending' ? 'ожидает согласования' : x.status === 'rejected' ? 'отклонён' : 'согласован') + ' · ' + (x.payment_status === 'paid' ? 'оплачен ' + money(x.actual_amount == null ? x.planned_amount : x.actual_amount) : 'не оплачен') + '</span></span>' + (x.status === 'pending' && me.role === 'admin' ? '<button class="small primary" data-cost-action="approve" data-cost-id="' + x.id + '">Согласовать</button><button class="small danger" data-cost-action="reject" data-cost-id="' + x.id + '">Отклонить</button>' : '') + (x.status === 'approved' && x.payment_status !== 'paid' ? '<button class="small" data-cost-paid="' + x.id + '">Отметить оплачено</button>' : '') + ((me.role === 'admin' || x.created_by === me.login) && !(x.category === 'cash_out' && x.status === 'approved' && me.role !== 'admin') ? '<button class="small danger" data-cost-del="' + x.id + '">Удалить</button>' : '') + '</div>').join('')}
     <div>${d.debt > 0 ? `<b class="overdue">Долг клиента: ${money(d.debt)}</b> (срок по договору наступил, оплата не закрыта)`
       : d.unpaid > 0 ? `К получению по договору: ${money(d.unpaid)} — долгом станет после ${d.is_to ? 'выполнения ТО и конца месяца' : 'даты окончания работ'}`
       : 'Долга нет'}</div>
@@ -749,6 +761,34 @@ async function dealCard(id) {
       S = await api('/api/state'); dealCard(id);
     } catch (e) { alert(e.message); }
   });
+  document.querySelectorAll('[data-cost-paid]').forEach(button => button.onclick = async () => {
+    const item = (financials.cost_items || []).find(x => x.id === Number(button.dataset.costPaid));
+    if (!item) return;
+    const raw = prompt('Фактически оплаченная сумма, ₽:', String(item.planned_amount));
+    if (raw === null) return;
+    try {
+      await api('/api/deal-costs/' + item.id + '/payment', { method:'POST', body:{ actual_amount: raw } });
+      S = await api('/api/state'); dealCard(id);
+    } catch (e) { alert(e.message); }
+  });
+  const finalizeActualBtn = $('#d-actual-finalize');
+  if (finalizeActualBtn) finalizeActualBtn.onclick = async () => {
+    if (!confirm('Зафиксировать фактическую прибыль по оплаченным расходам и закупкам? После фиксации автоматический пересчёт невозможен.')) return;
+    try { await api('/api/deals/' + id + '/actual-profit/finalize', { method:'POST' });
+      S = await api('/api/state'); dealCard(id);
+    } catch (e) { alert(e.message); }
+  };
+  const correctActualBtn = $('#d-actual-correction');
+  if (correctActualBtn) correctActualBtn.onclick = async () => {
+    const current = financials.actual_snapshot;
+    const adjustment = prompt('Корректировка к зафиксированной фактической прибыли, ₽ (может быть отрицательной):', String(current.adjustment_amount || 0));
+    if (adjustment === null) return;
+    const reason = prompt('Причина корректировки:');
+    if (!reason) return;
+    try { await api('/api/deals/' + id + '/actual-profit/correction', { method:'POST', body:{ adjustment_amount: adjustment, reason } });
+      S = await api('/api/state'); dealCard(id);
+    } catch (e) { alert(e.message); }
+  };
   document.querySelectorAll('[data-cost-del]').forEach(button => button.onclick = async () => {
     if (!confirm('Удалить эту статью расходов?')) return;
     try { await api('/api/deal-costs/' + button.dataset.costDel, { method:'DELETE' });
