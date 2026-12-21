@@ -1227,9 +1227,9 @@ function viewClients() {
         .map(sv => sv ? `<span class="badge">${esc(sv)}</span>` : '<span class="badge red">услуга не указана</span>').join('')}</div>
       <span class="muted">объектов: ${S.deals.filter(d => d.client_id === c.id).length}</span>
       <button class="small primary" data-c-open="${c.id}">Открыть</button>
-      <button class="small" data-c-service="${c.id}">+ Услуга клиенту</button>
+      ${canManageClientUI(c) ? `<button class="small" data-c-service="${c.id}">+ Услуга клиенту</button>
       <button class="small" data-c-edit="${c.id}">Изменить</button>
-      <button class="small danger" data-c-del="${c.id}">Удалить</button></div>`).join('') || '<div class="muted">Клиентов нет</div>'}</div>`;
+      <button class="small danger" data-c-del="${c.id}">Удалить</button>` : ''}</div>`).join('') || '<div class="muted">Клиентов нет</div>'}</div>`;
   $('#new-client').onclick = () => clientForm();
   $('#c-q').oninput = e => { clientQuery = e.target.value; const pos = e.target.selectionStart; viewClients();
     const i = $('#c-q'); i.focus(); i.setSelectionRange(pos, pos); };
