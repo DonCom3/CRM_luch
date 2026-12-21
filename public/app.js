@@ -1250,39 +1250,57 @@ let analyticsPeriod = 'all';
 async function viewAnalytics() {
   const a = await api('/api/analytics');
   const now = new Date();
+  const currentDateKey = localDateKey(now);
+  const [currentYear, currentMonth] = currentDateKey.split('-').map(Number);
   const inPeriod = d => {
     if (analyticsPeriod === 'all') return true;
-    const t = new Date(d.created_at);
-    if (analyticsPeriod === 'month') return t.getFullYear() === now.getFullYear() && t.getMonth() === now.getMonth();
-    if (analyticsPeriod === 'quarter') return t.getFullYear() === now.getFullYear() &&
-      Math.floor(t.getMonth() / 3) === Math.floor(now.getMonth() / 3);
-    return t.getFullYear() === now.getFullYear();
+    const createdKey = localDateKey(new Date(d.created_at));
+    const [year, month] = createdKey.split('-').map(Number);
+    if (analyticsPeriod === 'month') return createdKey.slice(0,7) === currentDateKey.slice(0,7);
+    if (analyticsPeriod === 'quarter') return year === currentYear &&
+      Math.floor((month - 1) / 3) === Math.floor((currentMonth - 1) / 3);
+    return year === currentYear;
   };
   const deals = S.deals.filter(inPeriod);
+  const periodDealIds = new Set(deals.map(d => d.id));
   const active = deals.filter(d => d.stage !== 'done' && d.stage !== 'refusal');
   const funnelSum = active.reduce((s, d) => s + (d.amount || 0), 0);
-  const debtSum = S.deals.reduce((s, d) => s + (d.debt || 0), 0);
-  const receivable = S.deals.reduce((s, d) => s + Math.max(0, (d.unpaid || 0) - (d.debt || 0)), 0);
-  const stalled = S.deals.filter(d => d.stalled);
-  const todayStr = localDateKey(now);
-  const tasksToday = S.tasks.filter(t => !t.done && t.due_date && t.due_date <= todayStr).length;
+  const debtSum = deals.reduce((s, d) => s + (d.debt || 0), 0);
+  const receivable = deals.reduce((s, d) => s + Math.max(0, (d.unpaid || 0) - (d.debt || 0)), 0);
+  const stalled = deals.filter(d => d.stalled);
+  const tasksToday = S.tasks.filter(t => !t.done && t.due_date && t.due_date <= currentDateKey).length;
+  const periodDeadlines = (a.deadlines || []).filter(d => periodDealIds.has(d.id));
+  const periodToPending = (a.to_pending || []).filter(d => periodDealIds.has(d.id));
+  const periodDebts = (a.debts || []).filter(d => periodDealIds.has(d.id));
+  const periodStalled = (a.stalled || []).filter(d => periodDealIds.has(d.id));
+  const periodPrescriptions = (a.prescriptions || []).filter(d => periodDealIds.has(d.id));
+  const periodSupplyRows = ((a.supply || {}).by_deal || []).filter(d => periodDealIds.has(d.deal_id));
+  const periodSupply = {
+    spent: periodSupplyRows.reduce((sum, d) => sum + (d.spent || 0), 0),
+    savings: periodSupplyRows.reduce((sum, d) => sum + (d.savings || 0), 0),
+    by_status: periodSupplyRows.reduce((acc, d) => {
+      for (const [status, count] of Object.entries(d.by_status || {})) acc[status] = (acc[status] || 0) + count;
+      return acc;
+    }, {}),
+  };
+  const periodSupplySignals = ((a.supply || {}).signals || []).filter(x => periodDealIds.has(x.deal_id));
   const signals = [];
-  for (const d of (a.deadlines || [])) signals.push({ tone: d.alert === 'overdue' ? 'red' : 'gold',
+  for (const d of periodDeadlines) signals.push({ tone: d.alert === 'overdue' ? 'red' : 'gold',
     text: d.alert === 'overdue' ? `Срок договора истёк: «${d.title}» — нужно ДС о продлении сроков`
       : d.alert === 'no_date' ? `Нет даты окончания договора: «${d.title}»`
       : `До конца договора ${d.days_left} дн.: «${d.title}»` });
-  for (const d of (a.to_pending || [])) signals.push({ tone: 'red',
+  for (const d of periodToPending) signals.push({ tone: 'red',
     text: `ТО за месяц не выполнено: «${d.title}» — выполнить до ${d.to_month_end}` });
-  for (const d of (a.debts || [])) signals.push({ tone: 'red', text: `Долг клиента ${money(d.debt)}: «${d.title}»` });
-  for (const d of (a.stalled || [])) signals.push({ tone: 'gold', text: `Завис объект: «${d.title}» (${STAGE_LABELS[d.stage]})` });
-  for (const x of ((a.supply || {}).signals || [])) signals.push({ tone: x.tone, text: x.text });
-  for (const d of (a.prescriptions || []).filter(x => x.overdue)) signals.push({ tone: 'red',
+  for (const d of periodDebts) signals.push({ tone: 'red', text: `Долг клиента ${money(d.debt)}: «${d.title}»` });
+  for (const d of periodStalled) signals.push({ tone: 'gold', text: `Завис объект: «${d.title}» (${STAGE_LABELS[d.stage]})` });
+  for (const x of periodSupplySignals) signals.push({ tone: x.tone, text: x.text });
+  for (const d of periodPrescriptions.filter(x => x.overdue)) signals.push({ tone: 'red',
     text: `Предписание МЧС просрочено: «${d.title}» — срок был ${d.deadline}` });
   const signalSig = signals.map(s => s.tone + ':' + s.text).join('|');
 
   /* Кольцо-реактор воронки по стадиям */
   const stageColors = { new:'#38e1ff', survey:'#4da3ff', proposal:'#8b7bff', contract:'#ffb03d', work:'#ff7a3d', done:'#3ddc97' };
-  const stageData = S.meta.stages.filter(s => s !== 'refusal').map(s => {
+  const stageData = S.meta.stages.filter(s => s !== 'refusal' && s !== 'done').map(s => {
     const ds = deals.filter(d => d.stage === s);
     return { stage: s, label: STAGE_LABELS[s], count: ds.length, sum: ds.reduce((x, d) => x + (d.amount || 0), 0) };
   });
@@ -1296,12 +1314,15 @@ async function viewAnalytics() {
       stroke-dashoffset="${-offset * C}" transform="rotate(-90 110 110)"><title>${x.label}: ${x.count} · ${money(x.sum)}</title></circle>`;
     offset += frac; return seg;
   }).join('');
-  const conv = i => i === 0 || !stageData[i - 1].count ? '—'
-    : Math.min(100, Math.round(stageData[i].count / stageData[i - 1].count * 100)) + '%';
+  const serviceRows = S.meta.services.map(service => {
+    const ds = deals.filter(d => d.service === service);
+    return { service, sum: ds.reduce((sum, d) => sum + (d.amount || 0), 0),
+      active: ds.filter(d => d.stage !== 'done' && d.stage !== 'refusal').length };
+  });
 
-  const maxService = Math.max(1, ...(a.services || []).map(x => x.sum));
+  const maxService = Math.max(1, ...serviceRows.map(x => x.sum));
   const chain = ['Проектирование', 'Монтаж', 'ТО'];
-  const servicesHtml = (a.services || []).map(x => `
+  const servicesHtml = serviceRows.map(x => `
     <div class="j-bar-row ${chain.includes(x.service) ? 'chain' : ''}">
       <span class="j-bar-label">${esc(x.service)}</span>
       <span class="j-bar"><i style="width:${Math.round(x.sum / maxService * 100)}%"></i></span>
@@ -1313,7 +1334,7 @@ async function viewAnalytics() {
   for (let i = 5; i >= 0; i--) {
     const dt = new Date(Date.UTC(moscowYear, moscowMonth - 1 - i, 1));
     const key = dt.toISOString().slice(0, 7);
-    const ds = S.deals.filter(d => (d.contract_date || '').startsWith(key));
+    const ds = deals.filter(d => (d.contract_date || '').startsWith(key));
     months.push({ label: dt.toLocaleDateString('ru-RU', { month: 'short', timeZone: 'UTC' }),
       sum: ds.reduce((s, d) => s + (d.contract_amount || 0), 0),
       paid: ds.reduce((s, d) => s + (d.paid || 0), 0) });
@@ -1358,7 +1379,7 @@ async function viewAnalytics() {
           <div class="j-ring-center"><div class="j-num">${money(funnelSum)}</div><div class="muted">воронка · ${active.length} объектов</div></div>
         </div>
         <div id="j-stage-info" class="muted" style="text-align:center">Нажмите на сегмент кольца или стадию</div>
-        ${stageData.map((x, i) => `<div class="row j-stage" data-stage="${x.stage}" style="cursor:pointer">
+        ${stageData.map(x => `<div class="row j-stage" data-stage="${x.stage}" style="cursor:pointer">
           <span class="j-dot" style="background:${stageColors[x.stage]}"></span>
           <span style="flex:1">${x.label}</span><span class="muted">конв. ${conv(i)}</span>
           <b class="j-num">${x.count} · ${money(x.sum)}</b></div>`).join('')}
