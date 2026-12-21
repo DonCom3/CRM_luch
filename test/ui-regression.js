@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 
 const app = fs.readFileSync(require.resolve('../public/app.js'), 'utf8');
 const styles = fs.readFileSync(require.resolve('../public/styles.css'), 'utf8');
+const server = fs.readFileSync(require.resolve('../server.js'), 'utf8');
 
 // Header layout must use explicit semantic groups, not fragile child positions.
 assert.match(app, /class="brand-lockup"[\s\S]{0,500}class="brand-copy"/,
@@ -96,5 +97,58 @@ assert.match(app, /id="cc-edit"/, 'редактирование клиента �
 assert.match(app, /id="cc-delete"/, 'удаление клиента доступно в его карточке');
 assert.doesNotMatch(app, /dealLayout\?\.querySelectorAll\('\[data-dealtab\]'\)/,
   'обработчики вкладок не ищутся внутри .deal-layout');
+
+
+assert.match(app, /const hasSupply = isInstallationService\(d\.service\)/,
+  'карточка объекта определяет доступность снабжения по услуге');
+assert.match(app, /\.\.\.\(hasSupply\?\[\['supply','Снабжение'\]\]:\[\]\)/,
+  'вкладка снабжения появляется только на монтаже');
+assert.match(app, /\$\{hasSupply \? `<section data-pane="supply"/,
+  'панель снабжения не рендерится в проектировании');
+assert.match(server, /if \(!isInstallationService\(deal\.service\)\) return 409/,
+  'сервер запрещает снабжение для услуг, отличных от монтажа');
+assert.match(server, /isInstallationService\(d\.service\) && canAccessDeal\(user, d\)/,
+  'общий реестр снабжения содержит только монтажные объекты');
+assert.match(server, /isInstallationService\(d\.service\) && canSeeAttentionDeal\(user, d\)/,
+  'сигналы снабжения формируются только по монтажным объектам');
+assert.match(styles, /Unified native header \(single source of truth\)/,
+  'единая финальная сетка шапки переопределяет устаревшие стили');
+assert.match(styles, /header\.top \.top-actions:has\(#push-ui:empty\)/,
+  'шапка не оставляет пустую колонку, если пуш-уведомления недоступны');
+
+const animStart = app.indexOf('function formatAnimatedNumber(');
+const animEnd = app.indexOf('\nfunction animSwitchHtml()', animStart);
+assert.notEqual(animStart, -1, 'форматирование анимируемых значений выделено в функцию');
+assert.ok(animEnd > animStart, 'блок управления анимацией имеет ожидаемую границу');
+const animSource = app.slice(animStart, animEnd);
+let storedMode = null, removedHighlight = false;
+const animatedNumber = {
+  dataset: { animNum: '1250', animFmt: 'money', animToken: '2' },
+  textContent: '1 000 ₽',
+  classList: { remove(name) { if (name === 'num-changed') removedHighlight = true; } }
+};
+const switchInput = { checked: true, attrs: {}, setAttribute(k,v) { this.attrs[k] = v; } };
+const animSandbox = {
+  money: n => `money:${n}`,
+  localStorage: { setItem(_key,value) { storedMode = value; } },
+  document: {
+    documentElement: { dataset: {} },
+    querySelector(selector) { assert.equal(selector,'[data-anim-toggle]'); return switchInput; },
+    querySelectorAll(selector) { assert.equal(selector,'[data-anim-key]'); return [animatedNumber]; }
+  }
+};
+vm.runInNewContext(animSource + '\\nglobalThis.setAnimMode = applyAnimMode;', animSandbox);
+animSandbox.setAnimMode('off');
+assert.equal(animSandbox.document.documentElement.dataset.anim,'off');
+assert.equal(switchInput.checked,false);
+assert.equal(switchInput.attrs['aria-checked'],'false');
+assert.equal(storedMode,'off');
+assert.equal(animatedNumber.textContent,'money:1250');
+assert.equal(animatedNumber.dataset.animToken,'3');
+assert.equal(removedHighlight,true,'при выключении анимации сбрасывается подсветка чисел и отменяется текущий кадр');
+animSandbox.setAnimMode('on');
+assert.equal(animSandbox.document.documentElement.dataset.anim,'on');
+assert.equal(switchInput.checked,true);
+assert.equal(storedMode,'on');
 
 console.log('UI REGRESSION TEST PASSED (click simulation)');
