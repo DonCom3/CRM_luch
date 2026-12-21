@@ -264,7 +264,7 @@ async function initPushUI() {
         pushSyncedUser = me.login;
         api('/api/push/subscribe', { method: 'POST', body: { subscription: sub.toJSON() } })
           .catch(() => {
-            if (pushSyncedEndpoint === sub.endpoint && pushSyncedUser === me.login) {
+            if (pushSyncedEndpoint === sub.endpoint && pushSyncedUser === me?.login) {
               pushSyncedEndpoint = null; pushSyncedUser = null;
             }
           });
