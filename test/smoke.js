@@ -31,7 +31,13 @@ function assert(cond, msg) { if (!cond) throw new Error('FAIL: ' + msg); console
       try { const r = await fetch(base + '/api/health'); if (r.ok) break; } catch {}
       await new Promise(r => setTimeout(r, 200));
     }
-    const publicHtml = await fetch(base + '/', { redirect: 'manual' });
+    const pdfjs = await import('pdfjs-dist/build/pdf.mjs');
+    assert(pdfjs.version === '6.5.438' && typeof pdfjs.getDocument === 'function',
+      'PDF.js обновлён до исправленной версии 6.5.438');
+    const appSource = fs.readFileSync(path.join(__dirname, '..', 'public', 'app.js'), 'utf8');
+    assert(appSource.includes("isEvalSupported: false") && appSource.includes("import('/vendor/pdf.mjs')"),
+      'PDF viewer отключает eval и использует локальный ES-модуль');
+        const publicHtml = await fetch(base + '/', { redirect: 'manual' });
     const mainCsp = publicHtml.headers.get('content-security-policy') || '';
     const mainHtml = await publicHtml.text();
     const cspNonce = (mainCsp.match(/'nonce-([^']+)'/) || [])[1];
