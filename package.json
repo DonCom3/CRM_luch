@@ -1,13 +1,16 @@
 {
   "description": "Командная CRM «ЛучСтрой Групп» — пожарная безопасность",
   "engines": {
-    "node": ">=22.5"
+    "node": ">=22.13.0"
   },
   "name": "luchsg-crm-team",
   "private": true,
   "scripts": {
     "start": "node server.js",
     "test": "node test/smoke.js && node test/push.js && node test/doc-search.js && node test/supply.js && node test/chats.js"
+  },
+  "dependencies": {
+    "pdfjs-dist": "6.5.438"
   },
   "type": "commonjs",
   "version": "1.0.0"

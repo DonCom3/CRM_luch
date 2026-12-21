@@ -44,7 +44,7 @@ async function login(who, loginName, initialPw) {
     await login('mgr', 'Vilkov123', env.INITIAL_PASSWORD_VILKOV123);
     await login('outsider', 'Lyutyy123', env.INITIAL_PASSWORD_LYUTYY123);
 
-    let r = await req('admin', '/api/clients', { method: 'POST',
+    let r = await req('mgr', '/api/clients', { method: 'POST',
       body: { name: 'ООО ГТЛС Тест', phone: '+7 900 000-00-00' } });
     const clientId = r.data.id;
     r = await req('mgr', '/api/deals', { method: 'POST', body: { title: 'Мезонин тест',
@@ -120,6 +120,19 @@ async function login(who, loginName, initialPw) {
     r = await req('outsider', '/api/chats');
     assert(r.data.chats.length === 1 && r.data.chats[0].participants.includes('Lyutyy123'),
       'подключённый видит чат в списке с участниками');
+
+    /* UI regression: mobile list/dialog classes must match the JS state. */
+    const css = fs.readFileSync(path.join(__dirname, '..', 'public', 'styles.css'), 'utf8');
+    const app = fs.readFileSync(path.join(__dirname, '..', 'public', 'app.js'), 'utf8');
+    assert(css.includes('.chats-layout.has-active .chats-list{display:none}') &&
+      css.includes('.chats-layout.has-active .chats-dialog{display:flex}'),
+      'мобильная вкладка «Чаты»: диалог открывается по классу has-active');
+    assert(!css.includes('.chats-layout.chat-open') && app.includes('function navIcon(key)') &&
+      app.includes('<svg viewBox="0 0 24 24"'),
+      'навигация использует единые SVG-иконки, устаревшие CSS-селекторы чата отсутствуют');
+    assert(css.includes('grid-template-columns:minmax(0,1fr)') &&
+      css.includes('font-size:16px'),
+      'мобильные формы используют адаптивные колонки и корректный размер полей ввода');
 
     console.log('CHATS TEST PASSED');
   } finally {

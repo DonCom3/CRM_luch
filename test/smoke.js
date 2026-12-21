@@ -8,6 +8,10 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'crm-test-'));
+const vendorDir = path.join(__dirname, '..', 'public', 'vendor');
+const vendorProbe = path.join(vendorDir, 'mime-probe.mjs');
+fs.mkdirSync(vendorDir, { recursive: true });
+fs.writeFileSync(vendorProbe, 'export const pdfjsMimeProbe = true;');
 const PORT = 3107;
 const initPw = () => 'Tmp-' + crypto.randomBytes(9).toString('hex');
 const env = { ...process.env, PORT: String(PORT), DATA_DIR: tmp, COOKIE_SECURE: '0',
@@ -31,6 +35,31 @@ function assert(cond, msg) { if (!cond) throw new Error('FAIL: ' + msg); console
       try { const r = await fetch(base + '/api/health'); if (r.ok) break; } catch {}
       await new Promise(r => setTimeout(r, 200));
     }
+    const pdfjs = await import('pdfjs-dist/build/pdf.mjs');
+    assert(pdfjs.version === '6.5.438' && typeof pdfjs.getDocument === 'function',
+      'PDF.js обновлён до исправленной версии 6.5.438');
+    const appSource = fs.readFileSync(path.join(__dirname, '..', 'public', 'app.js'), 'utf8');
+    assert(appSource.includes("isEvalSupported: false") && appSource.includes("import('/vendor/pdf.mjs')"),
+      'PDF viewer отключает eval и использует локальный ES-модуль');
+        const mjsResponse = await fetch(base + '/vendor/mime-probe.mjs');
+    assert(mjsResponse.status === 200 && (mjsResponse.headers.get('content-type') || '').startsWith('text/javascript'),
+      'сервер отдаёт PDF.js ES-модули с корректным JavaScript MIME type');
+        const publicHtml = await fetch(base + '/', { redirect: 'manual' });
+    const mainCsp = publicHtml.headers.get('content-security-policy') || '';
+    const mainHtml = await publicHtml.text();
+    const cspNonce = (mainCsp.match(/'nonce-([^']+)'/) || [])[1];
+    assert(publicHtml.status === 200 && mainCsp.includes('frame-ancestors \'none\'')
+      && !/script-src[^;]*'unsafe-inline'/.test(mainCsp)
+      && publicHtml.headers.get('x-frame-options') === 'DENY',
+      'главная HTML-страница отдаёт строгий CSP и защитные заголовки');
+    assert(cspNonce && mainHtml.includes(`name="csp-nonce" content="${cspNonce}"`),
+      'nonce CSP совпадает с nonce в HTML для изолированного предпросмотра');
+    const publicKp = await fetch(base + '/kp-generator.html', { redirect: 'manual' });
+    assert(publicKp.status === 302 && publicKp.headers.get('location') === '/',
+      'генератор КП перенаправляет на вход без сессии');
+    const publicBackup = await fetch(base + '/api/backup', { redirect: 'manual' });
+    assert(publicBackup.status === 302 && publicBackup.headers.get('location') === '/',
+      'резервная копия недоступна без авторизации');
     let r = await req('/api/login', { method: 'POST', body: { login: 'KVV123', password: 'wrong' } });
     assert(r.status === 401, 'неверный пароль отклонён');
     r = await req('/api/login', { method: 'POST', body: { login: 'KVV123', password: env.INITIAL_PASSWORD_KVV123 } });
@@ -42,6 +71,24 @@ function assert(cond, msg) { if (!cond) throw new Error('FAIL: ' + msg); console
     assert(r.status === 400, 'короткий пароль отклонён');
     r = await req('/api/change-password', { method: 'POST', body: { current: env.INITIAL_PASSWORD_KVV123, next: newPw } });
     assert(r.status === 200, 'пароль сменён');
+    const backup = await fetch(base + '/api/backup', { headers: { Cookie: cookie } });
+    const backupBytes = Buffer.from(await backup.arrayBuffer());
+    assert(backup.status === 200 && backup.headers.get('content-type') === 'application/octet-stream'
+      && (backup.headers.get('cache-control') || '').includes('no-store')
+      && backup.headers.get('x-content-type-options') === 'nosniff'
+      && backupBytes.subarray(0, 16).toString() === 'SQLite format 3\0' && backupBytes.length > 1000
+      && !fs.existsSync(path.join(tmp, 'backup-download.db')),
+      'администратор скачивает полноценную резервную копию SQLite');
+    r = await req('/api/me', { method: 'PUT', body: {
+      full_name: 'Иван Ответственный', phone: '+7 (495) 123-45-67', email: 'manager@luchsg.ru' } });
+    assert(r.status === 200 && r.data.full_name === 'Иван Ответственный'
+      && r.data.phone === '+7 (495) 123-45-67' && r.data.email === 'manager@luchsg.ru',
+      'профиль сохраняет контактные данные ответственного для КП');
+    r = await req('/api/me');
+    assert(r.status === 200 && r.data.full_name === 'Иван Ответственный',
+      'контактные данные профиля доступны после повторного чтения');
+    r = await req('/api/me', { method: 'PUT', body: { email: 'invalid' } });
+    assert(r.status === 400, 'некорректный email профиля отклонён');
     r = await req('/api/clients', { method: 'POST', body: { name: 'ООО Тест', contact: 'Иван', phone: '+7 900 000-00-00' } });
     assert(r.status === 201, 'клиент создан'); const clientId = r.data.id;
     r = await req('/api/clients', { method: 'POST', body: { name: 'Плохой телефон', phone: '12345' } });
@@ -55,6 +102,46 @@ function assert(cond, msg) { if (!cond) throw new Error('FAIL: ' + msg); console
       next_step: 'Позвонить', next_step_date: '2999-01-01', stage: 'work', contract_amount: 150000, paid: 50000,
       contract_date: '2020-01-01', contract_end_date: '2020-02-01' } });
     assert(r.status === 201, 'объект создан'); const dealId = r.data.id;
+    r = await req('/api/deals', { method: 'POST', body: { title: 'Мезонин на складе', client_id: clientId,
+      service: 'Монтаж', stage: 'contract', amount: 1150000, advance: 690000, paid: 460000 } });
+    assert(r.status === 201, 'договор с авансом и оплатой создан');
+    const mezzanine = r.data;
+    r = await req('/api/state');
+    const mezzanineState = r.data.deals.find(d => d.id === mezzanine.id);
+    assert(mezzanineState.contract_amount === 1150000 && mezzanineState.unpaid === 0 && mezzanineState.debt === 0,
+      'сумма договора подставлена, аванс и оплата вместе уменьшают остаток до нуля');
+    const moscowParts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Moscow',
+      year: 'numeric', month: '2-digit' }).formatToParts(new Date());
+    const moscowValues = Object.fromEntries(moscowParts.map(x => [x.type, x.value]));
+    const moscowYear = Number(moscowValues.year), moscowMonth = Number(moscowValues.month);
+    const expectedMonth = `${moscowYear}-${String(moscowMonth).padStart(2, '0')}`;
+    const expectedMonthEnd = new Date(Date.UTC(moscowYear, moscowMonth, 0)).toISOString().slice(0, 10);
+    assert(mezzanineState.cur_month === expectedMonth && mezzanineState.to_month_end === expectedMonthEnd,
+      'месяц и конец месяца рассчитываются по календарю Москвы без сдвига UTC');
+    r = await req('/api/clients', { method: 'POST', body: { name: 'Клиент участник теста', phone: '+7 900 000-00-01' } });
+    assert(r.status === 201, 'создан клиент для теста участника'); const collabClientId = r.data.id;
+    r = await req('/api/deals', { method: 'POST', body: { title: 'Сделка с участником',
+      client_id: collabClientId, service: 'Монтаж', amount: 50000, stage: 'work' } });
+    assert(r.status === 201, 'создана сделка для проверки прав участника'); const collabDealId = r.data.id;
+    r = await req(`/api/deals/${collabDealId}/participants`, { method: 'POST', body: { login: 'Vilkov123' } });
+    assert(r.status === 201 && Array.isArray(r.data.participants) && r.data.participants.some(x => x.login === 'Vilkov123'), 'менеджер добавлен участником сделки');
+    r = await req('/api/deals', { method: 'POST', body: { title: 'Автосумма договора',
+      service: 'Монтаж', amount: 30000, stage: 'proposal' } });
+    assert(r.status === 201, 'сделка для проверки автосуммы создана'); const autoContractId = r.data.id;
+    r = await req('/api/deals/' + autoContractId, { method: 'PUT', body: { stage: 'contract' } });
+    assert(r.status === 200, 'переход на стадию договора сохранён');
+    r = await req('/api/state');
+    const autoContract = r.data.deals.find(d => d.id === autoContractId);
+    assert(autoContract.contract_amount === 30000 && autoContract.deadline_alert === 'no_date',
+      'при переходе в договор сумма сделки подставляется в договор и появляется предупреждение о сроке');
+    r = await req(`/api/deals/${dealId}/files`, { method: 'POST', body: {
+      filename: 'test-upload.html', mime: 'text/html', stage: 'work',
+      data_base64: Buffer.from('<script>document.body.innerHTML="xss"</script>').toString('base64') } });
+    assert(r.status === 201, 'HTML-документ прикреплён к своей сделке'); const fileId = r.data.id;
+    const htmlView = await fetch(base + `/api/files/${fileId}/view`, { headers: { Cookie: cookie } });
+    const htmlCsp = htmlView.headers.get('content-security-policy') || '';
+    assert(htmlView.status === 200 && htmlCsp.includes('sandbox') && !htmlCsp.includes('allow-scripts'),
+      'HTML-документ открывается только в CSP sandbox без выполнения скриптов');
     r = await req('/api/deals/' + dealId, { method: 'PUT', body: { stage: 'refusal' } });
     assert(r.status === 400, 'отказ без причины отклонён');
     r = await req(`/api/deals/${dealId}/events`, { method: 'POST', body: { kind: 'call', text: 'Обсудили обследование' } });
@@ -67,7 +154,8 @@ function assert(cond, msg) { if (!cond) throw new Error('FAIL: ' + msg); console
     assert(r.data.deals[0].debt === 100000 && r.data.deals[0].deadline_alert === 'overdue' && r.data.deals[0].docs.plan === true,
       'долг только после срока договора, просрочка срока сигнализируется');
     r = await req('/api/analytics');
-    assert(r.data.sources['Сайт'] === 1 && r.data.debts.length === 1 && r.data.deadlines.length === 1, 'аналитика работает');
+    assert(r.data.sources['Сайт'] === 1 && r.data.debts.some(d => d.id === dealId)
+      && r.data.deadlines.some(d => d.id === dealId), 'аналитика показывает источник, долг и срок тестового объекта');
     r = await req('/api/deals', { method: 'POST', body: { title: 'ТО Тест', client_id: clientId, service: 'ТО',
       stage: 'work', contract_amount: 20000, paid: 0, contract_date: '2020-01-01' } });
     const toId = r.data.id;
@@ -106,12 +194,56 @@ function assert(cond, msg) { if (!cond) throw new Error('FAIL: ' + msg); console
     assert(r.data.rows.some(x => x.action === 'user_create') && r.data.rows.some(x => x.action === 'password_reset')
       && r.data.rows.some(x => x.action === 'user_disable'), 'действия с пользователями в аудите (без паролей)');
     assert(!JSON.stringify(r.data).includes(tmpPw), 'временный пароль не попал в аудит');
+    r = await req('/api/tasks', { method: 'POST', body: { title: 'Контрольная задача доступа', client_id: clientId } });
+    assert(r.status === 201, 'администратор создал контрольную задачу'); const guardTaskId = r.data.id;
     // менеджер: свой журнал, чужих действий не видно
     cookie = '';
     r = await req('/api/login', { method: 'POST', body: { login: 'Vilkov123', password: env.INITIAL_PASSWORD_VILKOV123 } });
     assert(r.status === 200 && r.data.role === 'manager', 'логин manager');
     const mgrPw = 'Mgr-' + crypto.randomBytes(9).toString('hex');
     await req('/api/change-password', { method: 'POST', body: { current: env.INITIAL_PASSWORD_VILKOV123, next: mgrPw } });
+    r = await req('/api/state');
+    assert(!r.data.deals.some(d => d.id === dealId) && !r.data.clients.some(c => c.id === clientId)
+      && !r.data.files.some(f => f.id === fileId), 'state manager не раскрывает чужие сделки, клиентов и файлы');
+    r = await req('/api/analytics');
+    assert(r.status === 200 && r.data.debts.every(d => d.id !== dealId)
+      && r.data.deadlines.every(d => d.id !== dealId), 'аналитика manager не раскрывает чужие суммы и сроки');
+    r = await req('/api/deals', { method: 'POST', body: { title: 'Попытка привязки чужого клиента',
+      client_id: clientId, service: 'Аудит', stage: 'new' } });
+    assert(r.status === 403, 'manager не создаёт сделку на чужого клиента');
+    r = await req('/api/tasks', { method: 'POST', body: { title: 'Чужой клиент', client_id: clientId } });
+    assert(r.status === 403, 'manager не создаёт задачу на чужого клиента');
+    r = await req('/api/tasks', { method: 'POST', body: { title: 'Чужой объект', deal_id: dealId } });
+    assert(r.status === 403, 'manager не создаёт задачу на чужой объект');
+    r = await req('/api/tasks/' + guardTaskId, { method: 'PUT', body: { title: 'подмена' } });
+    assert(r.status === 403, 'manager не изменяет чужую задачу');
+    r = await req('/api/tasks/' + guardTaskId, { method: 'DELETE' });
+    assert(r.status === 403, 'manager не удаляет чужую задачу');
+    r = await req('/api/deals/' + collabDealId);
+    assert(r.status === 200, 'участник может читать карточку сделки');
+    r = await req(`/api/deals/${collabDealId}/supply`);
+    assert(r.status === 200 && r.data.can_edit_budget === false,
+      'участник видит снабжение, но получает can_edit_budget=false');
+    r = await req(`/api/deals/${collabDealId}/supply/budget`, { method: 'PUT', body: { budget_amount: 500000 } });
+    assert(r.status === 403, 'участник не меняет бюджет чужой сделки');
+    r = await req(`/api/deals/${collabDealId}/supply/budget-items`, { method: 'POST', body: {
+      items: [{ name: 'запрещённая позиция', qty: 1, unit: 'шт', limit_price: 1 }] } });
+    assert(r.status === 403, 'участник не редактирует смету чужой сделки');
+    r = await req('/api/deals/' + dealId);
+    assert(r.status === 403, 'manager не читает карточку чужой сделки');
+    r = await req('/api/deals/' + dealId, { method: 'PUT', body: { title: 'Несанкционированное изменение' } });
+    assert(r.status === 403, 'manager не изменяет чужую сделку');
+    r = await req('/api/deals/' + dealId, { method: 'DELETE' });
+    assert(r.status === 403, 'manager не удаляет чужую сделку');
+    r = await req(`/api/deals/${dealId}/files`, { method: 'POST', body: {
+      filename: 'forbidden.txt', mime: 'text/plain', data_base64: Buffer.from('x').toString('base64') } });
+    assert(r.status === 403, 'manager не загружает файлы в чужую сделку');
+    r = await req('/api/files/' + fileId);
+    assert(r.status === 403, 'manager не скачивает чужие файлы');
+    r = await req('/api/files/' + fileId, { method: 'DELETE' });
+    assert(r.status === 403, 'manager не удаляет чужие файлы');
+    r = await req('/api/clients/' + clientId, { method: 'DELETE' });
+    assert(r.status === 403, 'manager не удаляет чужого клиента');
     r = await req('/api/audit');
     assert(r.data.scope === 'own' && r.data.rows.every(x => x.login === 'Vilkov123'), 'manager видит только свои действия');
     r = await req('/api/users');
@@ -119,6 +251,8 @@ function assert(cond, msg) { if (!cond) throw new Error('FAIL: ' + msg); console
     console.log('\nSMOKE TEST PASSED');
   } finally {
     srv.kill();
-    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.rmSync(vendorProbe, { force: true });
+    try { fs.rmdirSync(vendorDir); } catch {}
+        fs.rmSync(tmp, { recursive: true, force: true });
   }
 })().catch(e => { console.error(e.message); process.exit(1); });

@@ -1,7 +1,17 @@
 'use strict';
+const CSP_NONCE = document.querySelector('meta[name="csp-nonce"]')?.content || '';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money = n => (Number(n)||0).toLocaleString('ru-RU') + ' ₽';
+/* Даты интерфейса и графиков привязаны к календарю Москвы, а не к UTC устройства. */
+const localDateKey = (date = new Date()) => {
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Moscow',
+    year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(date);
+  const v = Object.fromEntries(parts.map(x => [x.type, x.value]));
+  return `${v.year}-${v.month}-${v.day}`;
+};
+const addDateDays = (dateKey, days) =>
+  new Date(Date.parse(`${dateKey}T00:00:00.000Z`) + days * 864e5).toISOString().slice(0,10);
 const STAGE_LABELS = { new:'Новая заявка', survey:'Обследование', proposal:'КП и смета', contract:'Договор',
   work:'Работы', done:'Сдан в МЧС', refusal:'Отказ' };
 const DOC_LABELS = { plan:'План объекта', photo:'Фото', proposal:'КП', contract:'Договор', acts:'Акты' };
@@ -21,26 +31,32 @@ let animMode = (() => {
   /* системное «уменьшить движение» уважаем, пока пользователь явно не выбрал другое */
   return window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'off' : 'calm';
 })();
+function animModeLabel(mode = animMode) {
+  return ({ fast: '⚡ Быстро', calm: '🌿 Спокойно', off: '⏸ Выкл' })[mode] || 'Анимации';
+}
 function applyAnimMode(mode, save = true) {
   animMode = mode;
   document.documentElement.dataset.anim = mode;
   if (save) { try { localStorage.setItem(ANIM_KEY, mode); } catch {} }
-  document.querySelectorAll('[data-anim-mode]').forEach(b =>
-    b.classList.toggle('active', b.dataset.animMode === mode));
+  const button = document.querySelector('[data-anim-cycle]');
+  if (button) {
+    button.textContent = animModeLabel();
+    button.title = 'Скорость анимаций: ' + animModeLabel() + '. Нажмите, чтобы изменить.';
+    button.setAttribute('aria-label', button.title);
+  }
 }
 applyAnimMode(animMode, false);
 const animDur = () => animMode === 'fast' ? 210 : animMode === 'calm' ? 400 : 0;
 function animSwitchHtml() {
-  const btn = (mode, icon, label, title) =>
-    `<button data-anim-mode="${mode}" class="${animMode === mode ? 'active' : ''}" title="${title}" aria-label="${title}">${icon}<span class="anim-label"> ${label}</span></button>`;
-  return `<span class="anim-switch" role="group" aria-label="Скорость анимаций">${
-    btn('fast', '⚡', 'Быстро', 'Анимации: быстро') +
-    btn('calm', '🌿', 'Спокойно', 'Анимации: спокойно') +
-    btn('off', '⏸', 'Выкл', 'Анимации выключены')}</span>`;
+  return `<span class="anim-switch"><button type="button" data-anim-cycle>${animModeLabel()}</button></span>`;
 }
 function bindAnimSwitch() {
-  document.querySelectorAll('[data-anim-mode]').forEach(b =>
-    b.onclick = () => applyAnimMode(b.dataset.animMode));
+  const button = document.querySelector('[data-anim-cycle]');
+  if (!button) return;
+  button.onclick = () => {
+    const modes = ['fast', 'calm', 'off'];
+    applyAnimMode(modes[(modes.indexOf(animMode) + 1) % modes.length]);
+  };
 }
 /* Докрутка изменившихся цифр KPI: только при реальном изменении значения,
    не при каждой перерисовке. Элементы помечены data-anim-key/-num/-fmt. */
@@ -50,7 +66,8 @@ function animateNumbers(scope) {
   scope.querySelectorAll('[data-anim-key]').forEach(el => {
     const key = el.dataset.animKey;
     const val = Number(el.dataset.animNum) || 0;
-    const fmt = el.dataset.animFmt === 'money' ? money : n => String(Math.round(n));
+    const fmt = el.dataset.animFmt === 'money' ? money : el.dataset.animFmt === 'percent'
+      ? n => `${Math.round(n)}%` : n => String(Math.round(n));
     const prev = animPrevNums[key];
     animPrevNums[key] = val;
     if (prev === undefined || prev === val || animMode === 'off') { el.textContent = fmt(val); return; }
@@ -72,13 +89,40 @@ function animateNumbers(scope) {
 }
 let renderedTab = null, prevAlertSig = null, prevSignalSig = null, glowDealId = null;
 
+const pendingMutations = new Map();
 async function api(path, opts = {}) {
-  const r = await fetch(path, { method: opts.method || 'GET',
-    headers: { 'Content-Type':'application/json', 'X-Requested-With':'fetch' },
-    body: opts.body ? JSON.stringify(opts.body) : undefined });
-  const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data.error || 'Ошибка запроса');
-  return data;
+  const method = (opts.method || 'GET').toUpperCase();
+  const bodyText = opts.body ? JSON.stringify(opts.body) : '';
+  const dedupeKey = method === 'GET' || /\/files(\/|$)/.test(path)
+    ? null : `${me?.login || 'anonymous'}:${method}:${path}:${bodyText}`;
+  if (dedupeKey && pendingMutations.has(dedupeKey)) return pendingMutations.get(dedupeKey);
+  const active = document.activeElement;
+  const lockEl = method !== 'GET' && active && (
+    active.tagName === 'BUTTON' ||
+    (active.tagName === 'INPUT' && ['button','submit'].includes(active.type)) ||
+    active.tagName === 'SELECT'
+  ) && !active.disabled ? active : null;
+  if (lockEl) { lockEl.disabled = true; lockEl.setAttribute('aria-busy', 'true'); }
+  const request = (async () => {
+    try {
+      const r = await fetch(path, { method,
+        headers: { 'Content-Type':'application/json', 'X-Requested-With':'fetch' },
+        body: opts.body ? bodyText : undefined });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(data.error || 'Ошибка запроса');
+      if (method !== 'GET' && (/\/api\/(supply|suppliers)(\/|$)|\/api\/deals\/\d+\/supply(\/|$)/.test(path)))
+        supplyDataCache = null;
+      return data;
+    } finally {
+      if (lockEl?.isConnected) {
+        lockEl.disabled = false;
+        lockEl.removeAttribute('aria-busy');
+      }
+    }
+  })();
+  if (dedupeKey) pendingMutations.set(dedupeKey, request);
+  try { return await request; }
+  finally { if (dedupeKey && pendingMutations.get(dedupeKey) === request) pendingMutations.delete(dedupeKey); }
 }
 async function load() { S = await api('/api/state'); render(); }
 
@@ -111,12 +155,47 @@ function renderAuth(error = '', mustChange = false) {
 }
 
 function clientName(id) { const c = S.clients.find(c => c.id === id); return c ? c.name : ''; }
+function canManageClientUI(c) {
+  return !!c && (me?.role === 'admin' || c.created_by === me?.login ||
+    S.deals.some(d => d.client_id === c.id && d.created_by === me?.login));
+}
+function profileForm() {
+  modal(`<h2>Мои контакты для КП</h2>
+    <p class="muted">Эти данные автоматически подставляются в коммерческие предложения, которые вы создаёте из CRM.</p>
+    ${field('ФИО / имя ответственного', inp('profile-name', me.full_name || ''))}
+    ${field('Рабочий телефон', inp('profile-phone', me.phone || ''))}
+    ${field('Рабочий email', inp('profile-email', me.email || '', 'email'))}
+    <div class="err" id="profile-err"></div>
+    <div style="display:flex;gap:10px"><button class="primary" id="profile-save">Сохранить</button><button id="profile-cancel">Отмена</button></div>`);
+  $('#profile-cancel').onclick = closeModal;
+  $('#profile-save').onclick = async () => {
+    try {
+      me = { ...me, ...await api('/api/me', { method: 'PUT', body: {
+        full_name: $('#profile-name').value, phone: $('#profile-phone').value, email: $('#profile-email').value
+      } }) };
+      closeModal(); render();
+    } catch (e) { $('#profile-err').textContent = e.message; }
+  };
+}
+function navIcon(key) {
+  const paths = {
+    funnel: '<path d="M4 5h16l-6.5 7.5V19l-3 1v-7.5L4 5Z"/>',
+    chats: '<path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H5l-1 2v-6a7.5 7.5 0 1 1 16-3.5Z"/><path d="M8 10h8M8 14h5"/>',
+    clients: '<path d="M16 20v-1.5a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4V20"/><circle cx="9.5" cy="7" r="3.5"/><path d="M17 11a3.5 3.5 0 1 0-1-6.8M17 14.5a4 4 0 0 1 4 4V20"/>',
+    supply: '<path d="m3 7 9-4 9 4-9 4-9-4Z"/><path d="M3 7v10l9 4 9-4V7M12 11v10"/>',
+    tasks: '<rect x="4" y="4" width="16" height="17" rx="2"/><path d="m8 10 2 2 5-5M8 16h8"/>',
+    analytics: '<path d="M4 19V5M4 19h17"/><path d="m7 15 4-4 3 2 6-7"/>',
+    journal: '<path d="M6 4h14v16H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z"/><path d="M8 8h8M8 12h8M8 16h5"/>',
+    users: '<circle cx="9" cy="8" r="3"/><path d="M3 20v-1.5A4.5 4.5 0 0 1 7.5 14h3a4.5 4.5 0 0 1 4.5 4.5V20M16 5.5a3 3 0 0 1 0 5.8M18 14a4 4 0 0 1 3 3.9V20"/>'
+  };
+  return `<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[key] || paths.funnel}</svg>`;
+}
 function render() {
   const active = S.deals.filter(d => d.stage !== 'done' && d.stage !== 'refusal');
   const funnelSum = active.reduce((s,d) => s + (d.amount||0), 0);
   const debt = S.deals.filter(d => d.stage !== 'refusal').reduce((s,d) => s + d.debt, 0);
   const stalled = S.deals.filter(d => d.stalled).length;
-  const todayStr = new Date().toISOString().slice(0,10);
+  const todayStr = localDateKey();
   const tasksToday = S.tasks.filter(t => !t.done && t.due_date && t.due_date <= todayStr).length;
   const alerts = S.deals.filter(d => d.deadline_alert || d.to_pending);
   const supplyAlerts = S.supply_signals || [];
@@ -129,45 +208,54 @@ function render() {
       <div class="logo-box"><img src="${LOGO}" alt="Луч Строй Групп"></div>
       <div><h1>CRM · ЛучСтрой Групп</h1><div class="sub">Пожарная безопасность · Москва</div></div>
       <div class="spacer"></div>
-      <span class="user-chip"><span class="avatar">${esc(me.login.slice(0,2).toUpperCase())}</span>${esc(me.login)} · ${me.role === 'admin' ? 'администратор' : 'менеджер'}</span>
+      <span class="user-chip" id="profile-btn" role="button" tabindex="0" title="Изменить контактные данные для КП"><span class="avatar">${esc(me.login.slice(0,2).toUpperCase())}</span>${esc(me.login)} · ${me.role === 'admin' ? 'администратор' : 'менеджер'}</span>
       ${animSwitchHtml()}
-      <span id="presence-ui"></span>
       <span id="push-ui"></span>
       <button class="small" id="logout">Выйти</button>
     </header>
-    <div class="quick-actions">
-      <button class="primary" id="qa-client">+ Клиент</button>
-      <button class="primary" id="qa-deal">+ Объект</button>
-      <button class="primary" id="qa-task">+ Задача</button>
-      ${me.role === 'admin' ? '<button class="primary" id="qa-user">+ Пользователь</button>' : ''}
-      ${me.role === 'admin' ? '<a href="/api/backup" download style="flex:1;min-width:130px;text-decoration:none"><button class="primary" style="width:100%;height:100%">⬇ Резервная копия базы</button></a>' : ''}
-    </div>
-    <div class="stats">
+${tab === 'funnel' ? `<div class="stats">
       <div class="stat glass"><div class="v" data-anim-key="stat-active" data-anim-num="${active.length}">${active.length}</div><div class="l">объектов в работе</div></div>
       <div class="stat glass"><div class="v" data-anim-key="stat-funnel" data-anim-num="${funnelSum}" data-anim-fmt="money">${money(funnelSum)}</div><div class="l">сумма воронки</div></div>
       <div class="stat glass"><div class="v" data-anim-key="stat-debt" data-anim-num="${debt}" data-anim-fmt="money">${money(debt)}</div><div class="l">долги по договорам (срок наступил)</div></div>
       <div class="stat glass"><div class="v" data-anim-key="stat-stalled" data-anim-num="${stalled}">${stalled}</div><div class="l">зависших объектов</div></div>
       <div class="stat glass"><div class="v" data-anim-key="stat-tasks" data-anim-num="${tasksToday}">${tasksToday}</div><div class="l">задач на сегодня и просрочено</div></div>
       <div class="stat glass"><div class="v" data-anim-key="stat-alerts" data-anim-num="${alerts.length}">${alerts.length}</div><div class="l">сроки договоров и ТО требуют внимания</div></div>
-    </div>
+    </div>` : ''}
     ${(alerts.length || supplyAlerts.length) ? `<div class="list glass ${alertSig !== prevAlertSig ? 'signal-enter' : ''}" id="alert-banner" style="margin-bottom:12px;cursor:pointer;border-color:rgba(255,90,90,.7)">
       <b class="overdue">⚠ Требует внимания сегодня: ${alerts.length + supplyAlerts.length}</b>
       <span class="muted">— сроки договоров${toPending ? `, невыполненное ТО (${toPending})` : ''}${supplyAlerts.length ? `, снабжение: ${supplyAlerts.map(x => esc(x.text)).join('; ')}` : ''}. Нажмите, чтобы открыть аналитику.</span></div>` : ''}
-    <nav class="tabs">${[['funnel','Воронка','▦'],['chats','Чаты','💬'],['clients','Клиенты','👥'],['supply','Снабжение','🧰'],['tasks','Задачи','✓'],['analytics','Аналитика','◔'],['journal','Журнал','☰'],
-      ...(me.role === 'admin' ? [['users','Пользователи','⚙']] : [])]
-      .map(([k,l,ic]) => `<button data-tab="${k}" class="${tab===k?'active':''}"><span class="ic">${ic}</span>${l}${k==='chats' ? '<span class="tab-badge" id="chats-badge" hidden></span>' : ''}</button>`).join('')}</nav>
+    <nav class="tabs" aria-label="Основная навигация">${[['funnel','Воронка'],['chats','Чаты'],['clients','Клиенты'],['supply','Снабжение'],['tasks','Задачи'],['analytics','Аналитика'],['journal','Журнал'],
+      ...(me.role === 'admin' ? [['users','Пользователи']] : [])]
+      .map(([k,l]) => `<button type="button" data-tab="${k}" class="${tab===k?'active':''}" aria-label="${l}" title="${l}"><span class="ic">${navIcon(k)}</span><span class="nav-label">${l}</span>${k==='chats' ? '<span class="tab-badge" id="chats-badge" hidden></span>' : ''}</button>`).join('')}</nav>
     <div id="view"></div>
   </div>`;
-  $('#qa-client').onclick = () => clientForm();
-  $('#qa-deal').onclick = () => dealForm();
-  $('#qa-task').onclick = () => taskForm();
-  const qaUser = $('#qa-user'); if (qaUser) qaUser.onclick = () => { tab = 'users'; render(); };
-  $('#logout').onclick = async () => { await api('/api/logout', { method:'POST' }); me = null; renderAuth(); };
+  const openProfile = () => profileForm();
+  $('#profile-btn').onclick = openProfile;
+  $('#profile-btn').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openProfile(); } };
+  $('#logout').onclick = async () => {
+    try {
+      const currentSub = pushReg ? await pushReg.pushManager.getSubscription() : null;
+      if (currentSub) {
+        try { await api('/api/push/unsubscribe', { method: 'POST', body: { endpoint: currentSub.endpoint } }); }
+        catch { /* выход не блокируется, если push-сервис временно недоступен */ }
+      }
+      await api('/api/logout', { method:'POST' });
+    } finally {
+      pushSyncedEndpoint = null; pushSyncedUser = null;
+      stopChatPolling();
+      chatState = null;
+      if (chatsTimer) { clearInterval(chatsTimer); chatsTimer = null; }
+      if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null; }
+      me = null; renderAuth();
+    }
+  };
   const banner = $('#alert-banner');
   if (banner) banner.onclick = () => { tab = 'analytics'; render(); };
   document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => {
     if (b.dataset.tab !== 'chats') { stopChatPolling(); if (chatsTimer) { clearInterval(chatsTimer); chatsTimer = null; } }
-    tab = b.dataset.tab; render();
+    tab = b.dataset.tab;
+    if (tab === 'supply') supplyDataCache = null;
+    render();
   });
   bindAnimSwitch();
   updateChatsBadge();
@@ -175,7 +263,6 @@ function render() {
   if (activeTabBtn && tabChanged) activeTabBtn.classList.add('glow-in');
   if (activeTabBtn && window.innerWidth <= 760) activeTabBtn.scrollIntoView({ block: 'nearest', inline: 'center' });
   initPushUI();
-  renderPresence();
   startHeartbeat();
   animateNumbers(document.querySelector('.stats'));
   prevAlertSig = alertSig;
@@ -203,7 +290,7 @@ function urlB64ToUint8(b64) {
   const raw = atob((b64 + pad).replace(/-/g, '+').replace(/_/g, '/'));
   return Uint8Array.from([...raw].map(c => c.charCodeAt(0)));
 }
-let pushReg = null;
+let pushReg = null, pushRegPromise = null, pushSyncedEndpoint = null, pushSyncedUser = null;
 async function initPushUI() {
   const box = $('#push-ui');
   if (!box) return;
@@ -214,10 +301,15 @@ async function initPushUI() {
       : 'Этот браузер не поддерживает пуш-уведомления. Откройте CRM в Chrome, Edge, Firefox или Safari на компьютере/Android.');
     return;
   }
-  try {
-    pushReg = await navigator.serviceWorker.register('/sw.js');
-    await navigator.serviceWorker.ready;
-  } catch { box.innerHTML = ''; return; }
+  if (!pushRegPromise) {
+    pushRegPromise = (async () => {
+      pushReg = await navigator.serviceWorker.register('/sw.js');
+      await navigator.serviceWorker.ready;
+      return pushReg;
+    })();
+  }
+  try { await pushRegPromise; }
+  catch { pushRegPromise = null; pushReg = null; box.innerHTML = ''; return; }
   const renderBtn = async () => {
     /* шапка перерисовывается при каждой смене вкладки: если этот box уже
        заменён новым render(), не пишем в оторванный от DOM элемент */
@@ -230,22 +322,24 @@ async function initPushUI() {
       return;
     }
     if (sub) {
-      /* подписка есть в браузере — синхронизируем с сервером (вдруг база новая) */
-      api('/api/push/subscribe', { method: 'POST', body: { subscription: sub.toJSON() } }).catch(() => {});
-      box.innerHTML = `<button class="small" id="push-btn" title="Нажмите, чтобы отключить на этом устройстве">🔔 Уведомления включены</button>
-        <button class="small" id="push-test" title="Отправить тестовое уведомление себе">Тест</button>`;
-      $('#push-test').onclick = async () => {
-        try {
-          const r = await api('/api/push/test', { method: 'POST' });
-          alert(r.sent ? 'Тестовый пуш отправлен, должен прийти сейчас.'
-            : 'Пуш не отправился: подписок на сервере ' + r.subscriptions + ', ошибок ' + r.failed + '. Попробуйте отключить и включить уведомления заново.');
-        } catch (e) { alert(e.message); }
-      };
+      /* Сервер синхронизируется один раз на каждую локальную подписку. */
+      if (pushSyncedEndpoint !== sub.endpoint || pushSyncedUser !== me.login) {
+        pushSyncedEndpoint = sub.endpoint;
+        pushSyncedUser = me.login;
+        api('/api/push/subscribe', { method: 'POST', body: { subscription: sub.toJSON() } })
+          .catch(() => {
+            if (pushSyncedEndpoint === sub.endpoint && pushSyncedUser === me?.login) {
+              pushSyncedEndpoint = null; pushSyncedUser = null;
+            }
+          });
+      }
+      box.innerHTML = '<button class="small" id="push-btn" title="Нажмите, чтобы отключить на этом устройстве">🔔 Уведомления включены</button>';
       $('#push-btn').onclick = async () => {
         if (!confirm('Отключить пуш-уведомления на этом устройстве?')) return;
         try {
           await api('/api/push/unsubscribe', { method: 'POST', body: { endpoint: sub.endpoint } });
           await sub.unsubscribe();
+          pushSyncedEndpoint = null; pushSyncedUser = null;
         } catch (e) { alert(e.message); }
         renderBtn();
       };
@@ -259,6 +353,7 @@ async function initPushUI() {
           const newSub = await pushReg.pushManager.subscribe(
             { userVisibleOnly: true, applicationServerKey: urlB64ToUint8(public_key) });
           await api('/api/push/subscribe', { method: 'POST', body: { subscription: newSub.toJSON() } });
+          pushSyncedEndpoint = newSub.endpoint; pushSyncedUser = me.login;
           renderBtn();
           api('/api/push/test', { method: 'POST' }).catch(() => {});
         } catch (e) {
@@ -281,7 +376,7 @@ function lastSeenText(iso) {
   if (mins < 60) return `был(а) ${mins} мин назад`;
   const hours = Math.floor(mins / 60);
   if (hours < 24) return `был(а) ${hours} ч назад`;
-  return 'был(а) ' + new Date(iso).toLocaleDateString('ru-RU');
+  return 'был(а) ' + new Date(iso).toLocaleDateString('ru-RU', { timeZone: 'Europe/Moscow' });
 }
 function renderPresence() {
   const box = $('#presence-ui');
@@ -322,8 +417,8 @@ function viewFunnel() {
       `<button data-mstage="${stage}" class="${mobileStage===stage?'active':''}">${STAGE_LABELS[stage]} ${deals.filter(d => d.stage === stage).length}</button>`).join('')}</div>
     <div class="kanban">${S.meta.stages.map(stage => {
       const col = deals.filter(d => d.stage === stage);
-      return `<div class="col glass ${mobileStage===stage?'mobile-active':''}"><h3>${STAGE_LABELS[stage]} <span class="sum">${col.length} · ${money(col.reduce((s,d)=>s+(d.amount||0),0))}</span></h3>
-      ${col.map(d => `<div class="card glass ${d.stalled?'stalled':''} ${d.id === glowDealId ? 'card-glow' : ''}" data-deal="${d.id}">
+      return `<div class="col glass ${mobileStage===stage?'mobile-active':''}" data-drop-stage="${stage}"><h3>${STAGE_LABELS[stage]} <span class="sum">${col.length} · ${money(col.reduce((s,d)=>s+(d.amount||0),0))}</span></h3>
+      ${col.map(d => `<div class="card glass ${d.stalled?'stalled':''} ${d.id === glowDealId ? 'card-glow' : ''}" data-deal="${d.id}" ${(me.role === 'admin' || d.created_by === me.login) ? 'draggable="true"' : ''}>
         <div class="t">${esc(d.title)}${d.unread ? `<span class="unread-badge" title="Непрочитанные сообщения в чате объекта">${d.unread}</span>` : ''}</div>
         <div class="m">${esc(clientName(d.client_id))}</div>
         <div class="m">${d.service ? `<span class="badge">${esc(d.service)}</span>` : '<span class="badge red">услуга не указана</span>'}${d.stalled ? '<span class="badge red">завис</span>' : ''}
@@ -332,6 +427,10 @@ function viewFunnel() {
         ${d.deadline_alert==='no_date' ? '<span class="badge gold">нет даты окончания договора</span>' : ''}
         ${d.to_pending ? `<span class="badge red">ТО за месяц не выполнено, до ${d.to_month_end}</span>` : ''}</div>
         <div class="m">${esc(d.address)}${d.area ? ' · ' + d.area + ' м²' : ''}</div>
+        ${(me.role === 'admin' || d.created_by === me.login) ? `<div class="m stage-quick"><span class="muted">Стадия:</span>
+          <select data-stage-quick="${d.id}" aria-label="Быстро изменить стадию">
+            ${S.meta.stages.map(st => `<option value="${st}" ${st===d.stage?'selected':''}>${STAGE_LABELS[st]}</option>`).join('')}
+          </select></div>` : ''}
         <div class="m"><b>${money(d.amount)}</b>${d.debt > 0 ? ` · долг <span class="overdue">${money(d.debt)}</span>` : ''}</div>
         <div class="m">${d.next_step ? '➜ ' + esc(d.next_step) + (d.next_step_date ? ' · ' + d.next_step_date : '') : '<span class="overdue">нет следующего шага</span>'}</div>
         ${d.prescription_deadline ? `<div class="m">Предписание МЧС до ${d.prescription_deadline}</div>` : ''}
@@ -341,6 +440,42 @@ function viewFunnel() {
   $('#new-deal').onclick = () => dealForm();
   $('#f-service').onchange = e => { filterService = e.target.value; viewFunnel(); };
   $('#f-stalled').onchange = e => { onlyStalled = e.target.checked; viewFunnel(); };
+  document.querySelectorAll('[data-deal][draggable="true"]').forEach(card => {
+    card.ondragstart = e => {
+      e.dataTransfer.setData('text/plain', card.dataset.deal);
+      e.dataTransfer.effectAllowed = 'move';
+      card.classList.add('dragging');
+    };
+    card.ondragend = () => card.classList.remove('dragging');
+  });
+  document.querySelectorAll('[data-drop-stage]').forEach(col => {
+    col.ondragover = e => { e.preventDefault(); col.classList.add('drop-target'); };
+    col.ondragleave = e => { if (!col.contains(e.relatedTarget)) col.classList.remove('drop-target'); };
+    col.ondrop = async e => {
+      e.preventDefault(); col.classList.remove('drop-target');
+      const id = Number(e.dataTransfer.getData('text/plain'));
+      const deal = S.deals.find(x => x.id === id), nextStage = col.dataset.dropStage;
+      if (!deal || !nextStage || deal.stage === nextStage ||
+          !(me.role === 'admin' || deal.created_by === me.login)) return;
+      if (nextStage === 'refusal') { dealForm({ ...deal, stage: nextStage }); return; }
+      try { await api('/api/deals/' + id, { method: 'PUT', body: { stage: nextStage } }); await load(); }
+      catch (err) { alert(err.message); render(); }
+    };
+  });
+  document.querySelectorAll('[data-stage-quick]').forEach(sel => {
+    sel.onclick = e => e.stopPropagation();
+    sel.onchange = async e => {
+      e.stopPropagation();
+      const id = Number(sel.dataset.stageQuick), deal = S.deals.find(x => x.id === id);
+      if (!deal) return;
+      const nextStage = sel.value;
+      if (nextStage === 'refusal') { dealForm({ ...deal, stage: nextStage }); return; }
+      try {
+        await api('/api/deals/' + id, { method: 'PUT', body: { stage: nextStage } });
+        await load();
+      } catch (err) { alert(err.message); render(); }
+    };
+  });
   document.querySelectorAll('[data-deal]').forEach(c => c.onclick = () => dealCard(Number(c.dataset.deal)));
   if (glowDealId) { const g = glowDealId; setTimeout(() => { if (glowDealId === g) glowDealId = null; }, 900); }
 }
@@ -379,6 +514,7 @@ const sel = (id, options, val) => `<select id="${id}">${options.map(([v,l]) =>
   `<option value="${esc(v)}" ${String(v)===String(val ?? '')?'selected':''}>${esc(l)}</option>`).join('')}</select>`;
 
 function dealForm(d = {}) {
+  const contractValue = d.contract_amount || (['contract','work','done'].includes(d.stage) ? d.amount : '');
   modal(`<h2>${d.id ? 'Объект' : 'Новый объект'}</h2><div class="grid2">
     ${field('Название объекта *', inp('f-title', d.title))}
     ${field('Клиент', sel('f-client', [['','— не выбран —'], ...S.clients.map(c => [c.id, c.name])], d.client_id))}
@@ -392,19 +528,23 @@ function dealForm(d = {}) {
     ${field('Дата следующего шага', inp('f-next-step-date', d.next_step_date, 'date'))}
     ${field('Предписание МЧС — срок', inp('f-presc', d.prescription_deadline, 'date'))}
     ${field('Предписание — комментарий', inp('f-presc-note', d.prescription_note))}
-    ${field('Сумма договора, ₽ (для ТО — в месяц)', inp('f-contract', d.contract_amount, 'number'))}
+    ${field('Сумма договора, ₽ (для ТО — в месяц)', inp('f-contract', contractValue, 'number'))}
     ${field('Дата заключения договора', inp('f-contract-date', d.contract_date, 'date'))}
     ${field('Дата окончания работ по договору', inp('f-contract-end', d.contract_end_date, 'date'))}
     ${field('Аванс, ₽', inp('f-advance', d.advance, 'number'))}
-    ${field('Оплачено, ₽', inp('f-paid', d.paid, 'number'))}
+    ${field('Оплачено дополнительно, ₽ (без аванса)', inp('f-paid', d.paid, 'number'))}
     ${field('Дата следующего платежа', inp('f-next-pay', d.next_payment_date, 'date'))}
     ${field('Причина отказа (обязательна при «Отказ»)', inp('f-refusal', d.refusal_reason))}
   </div><div class="err" id="f-err"></div>
   <div style="display:flex;gap:10px;flex-wrap:wrap">
     <button class="primary" id="f-save">Сохранить</button>
-    ${d.id ? '<button class="danger" id="f-del">Удалить объект</button>' : ''}
+    ${d.id && (me.role === 'admin' || d.created_by === me.login) ? '<button class="danger" id="f-del">Удалить объект</button>' : ''}
     <button id="f-cancel">Отмена</button></div>`);
   $('#f-cancel').onclick = closeModal;
+  $('#f-stage').onchange = () => {
+    if (!Number($('#f-contract').value) && ['contract','work','done'].includes($('#f-stage').value))
+      $('#f-contract').value = $('#f-amount').value || '';
+  };
   $('#f-save').onclick = async () => {
     if (!$('#f-service').value) {
       $('#f-err').textContent = 'Укажите услугу объекта — без неё объект не попадёт в фильтры и аналитику.';
@@ -427,7 +567,7 @@ function dealForm(d = {}) {
       closeModal(); await load();
     } catch (e) { $('#f-err').textContent = e.message; }
   };
-  if (d.id) $('#f-del').onclick = async () => {
+  if (d.id && (me.role === 'admin' || d.created_by === me.login)) $('#f-del').onclick = async () => {
     if (!confirm('Удалить объект? Запись останется в журнале аудита.')) return;
     await api('/api/deals/' + d.id, { method:'DELETE' }); closeModal(); await load();
   };
@@ -437,7 +577,8 @@ async function dealCard(id) {
   const { deal: d, events, participants, can_chat, can_manage_participants } = await api('/api/deals/' + id);
   const NEXT_SVC = { 'Проектирование': ['Монтаж','монтаж','проектирования'], 'Монтаж': ['ТО','ТО','монтажа'] };
   const nextSvc = NEXT_SVC[d.service];
-  modal(`<div class="deal-tabs">${[['object','Объект'],['chat','Чат'],['docs','Документы'],['supply','Снабжение']]
+  modal(`<button class="deal-close" id="d-close" type="button" aria-label="Закрыть карточку">×</button>
+    <div class="deal-tabs">${[['object','Объект'],['chat','Чат'],['docs','Документы'],['supply','Снабжение']]
       .map(([k,l]) => `<button data-dealtab="${k}" class="${dealTab===k?'active':''}">${l}</button>`).join('')}</div>
     <div class="deal-layout" data-active="${dealTab}">
     <div class="deal-left">
@@ -445,12 +586,11 @@ async function dealCard(id) {
     <div class="muted">${esc(clientName(d.client_id))} · ${STAGE_LABELS[d.stage]} · источник: ${esc(d.source || '—')}</div>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px">
       <span class="muted">Услуга:</span>
-      <select id="d-service" style="width:auto" title="Услугу можно изменить в любой момент">
+      ${can_manage_participants ? `<select id="d-service" style="width:auto" title="Услугу можно изменить в любой момент">
         ${d.service ? '' : '<option value="" selected>— не указана, выберите —</option>'}
         ${S.meta.services.map(sv => `<option ${sv===d.service?'selected':''}>${esc(sv)}</option>`).join('')}
-      </select>
-      ${d.service ? '' : '<span class="badge red">услуга не указана</span>'}
-      <span class="muted">меняется в любой момент, смена запишется в историю</span></div>
+      </select><span class="muted">можно изменить в любой момент</span>` : `<b>${esc(d.service || 'не указана')}</b>`}
+      ${!d.service ? '<span class="badge red">услуга не указана</span>' : ''}</div>
     <div class="muted">${esc(d.address)}${d.area ? ' · ' + d.area + ' м²' : ''}</div>
     <h3 class="sec">Следующий шаг</h3>
     <div>${d.next_step ? esc(d.next_step) + (d.next_step_date ? ' · до ' + d.next_step_date : '') : '<span class="overdue">не задан</span>'}</div>
@@ -464,17 +604,19 @@ async function dealCard(id) {
       : 'Долга нет'}</div>
     ${d.deadline_alert==='overdue' ? '<div class="overdue"><b>Срок работ по договору истёк.</b> Если работы не закрыты — нужно дополнительное соглашение об изменении сроков.</div>' : ''}
     ${d.deadline_alert==='soon' ? `<div class="overdue">До окончания работ по договору ${d.days_left} дн. Если не успеваете закрыть — готовьте дополнительное соглашение о продлении сроков.</div>` : ''}
+    ${d.contract_amount_missing ? '<div class="overdue">Не указана сумма договора. При сохранении карточки CRM подставит сумму сделки.</div>' : ''}
+    ${d.contract_date_missing ? '<div class="overdue">Не указана дата заключения договора — внесите её для корректной аналитики и контроля сроков.</div>' : ''}
     ${d.deadline_alert==='no_date' ? '<div class="overdue">Договор заключён, но дата окончания работ не указана — CRM не сможет предупредить о сроке и долге.</div>' : ''}
     ${d.is_to ? `<h3 class="sec">ТО в этом месяце</h3>
       <div>${d.to_pending ? `<span class="overdue"><b>Не выполнено.</b> Нужно выполнить до ${d.to_month_end} (последний день месяца).</span>
-        <button class="primary small" id="d-to-done">Отметить ТО выполнено</button>`
+        ${can_manage_participants ? '<button class="primary small" id="d-to-done">Отметить ТО выполнено</button>' : ''}`
         : 'Выполнено за текущий месяц ✓'}</div>` : ''}
     <h3 class="sec">Предписание МЧС</h3>
     <div>${d.prescription_deadline ? 'Срок: ' + d.prescription_deadline + (d.prescription_note ? ' · ' + esc(d.prescription_note) : '') : 'Нет предписания'}</div>
     ${d.stage === 'refusal' ? `<h3 class="sec">Причина отказа</h3><div>${esc(d.refusal_reason)}</div>` : ''}
     <h3 class="sec">Коммерческое предложение</h3>
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-      <button class="primary" id="d-kp">Сделать КП из сметы</button>
+      ${can_manage_participants ? '<button class="primary" id="d-kp">Сделать КП из сметы</button>' : ''}
       <span class="muted">Загрузите расчёт Excel или Word — КП соберётся в согласованном дизайне и прикрепится к сделке, сумма обновится.</span></div>
 </section>
     <section data-pane="supply"><div id="supply-pane"><h3 class="sec">Снабжение</h3><div class="muted">Загружаю снабжение…</div></div></section>
@@ -491,8 +633,8 @@ async function dealCard(id) {
       if (!fs.length) return '';
       return `<div style="margin:8px 0"><b>${STAGE_LABELS[s]}</b>${fs.map(f => `
         <div class="row"><span style="flex:1">📎 <a href="#" data-file-view="${f.id}">${esc(f.filename)}</a>
-          <span class="muted">${Math.max(1, Math.round(f.size / 1024))} КБ · ${esc(f.uploaded_by)} · ${new Date(f.created_at).toLocaleDateString('ru-RU')}</span></span>
-          <button class="small danger" data-file-del="${f.id}">удалить</button></div>`).join('')}</div>`;
+          <span class="muted">${Math.max(1, Math.round(f.size / 1024))} КБ · ${esc(f.uploaded_by)} · ${new Date(f.created_at).toLocaleDateString('ru-RU', { timeZone: 'Europe/Moscow' })}</span></span>
+          ${can_manage_participants ? `<button class="small danger" data-file-del="${f.id}">удалить</button>` : ''}</div>`).join('')}</div>`;
     }).join('') || '<div class="muted">Файлов пока нет</div>'}
     <h3 class="sec">Чек-лист документов</h3>
     ${S.meta.docs.map(k => `<label class="doc"><input type="checkbox" data-doc="${k}" ${d.docs[k]?'checked':''}> ${DOC_LABELS[k]}</label>`).join('')}
@@ -503,13 +645,13 @@ async function dealCard(id) {
       <input id="ev-text" placeholder="Что произошло…" style="flex:1;min-width:180px">
       <button class="primary" id="ev-add">Добавить</button></div>
     <div>${events.map(ev => `<div class="event"><span class="badge">${KIND_LABELS[ev.kind] || ev.kind}</span>
-      ${esc(ev.text)}<div class="muted">${esc(ev.created_by)} · ${new Date(ev.created_at).toLocaleString('ru-RU')}
-      <button class="small danger" data-ev-del="${ev.id}">удалить</button></div></div>`).join('') || '<div class="muted">Записей пока нет</div>'}</div>
-    <div class="muted" style="margin-top:12px">Создал: ${esc(d.created_by)} · изменил: ${esc(d.updated_by)} · ${new Date(d.updated_at).toLocaleString('ru-RU')}</div>
+      ${esc(ev.text)}<div class="muted">${esc(ev.created_by)} · ${new Date(ev.created_at).toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' })}
+      ${me.role === 'admin' || ev.created_by === me.login ? `<button class="small danger" data-ev-del="${ev.id}">удалить</button>` : ''}</div></div>`).join('') || '<div class="muted">Записей пока нет</div>'}</div>
+    <div class="muted" style="margin-top:12px">Создал: ${esc(d.created_by)} · изменил: ${esc(d.updated_by)} · ${new Date(d.updated_at).toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' })}</div>
     <div style="display:flex;gap:10px;margin-top:14px;flex-wrap:wrap">
-      <button class="primary" id="d-edit">Редактировать</button>
-      ${nextSvc ? `<button class="primary" id="d-next">Предложить ${nextSvc[1]} → новая сделка</button>` : ''}
-      <button id="d-close">Закрыть</button></div></section>
+      ${can_manage_participants ? '<button class="primary" id="d-edit">Редактировать</button>' : ''}
+      ${can_manage_participants && nextSvc ? `<button class="primary" id="d-next">Предложить ${nextSvc[1]} → новая сделка</button>` : ''}
+      </div></section>
     </div>
     <aside class="deal-chat" data-pane="chat">
       <div class="chat-head">
@@ -532,6 +674,7 @@ async function dealCard(id) {
       : '<div class="muted" style="padding:14px">Вы не подключены к этому объекту. Попросите администратора или создателя сделки подключить вас кнопкой выше — тогда здесь появится чат команды по объекту.</div>'}
     </aside>
     </div>`, 'deal-modal');
+  $('#d-close').onclick = closeModal;
   document.querySelectorAll('[data-dealtab]').forEach(b => b.onclick = () => {
     dealTab = b.dataset.dealtab;
     document.querySelectorAll('[data-dealtab]').forEach(x => x.classList.toggle('active', x === b));
@@ -545,31 +688,31 @@ async function dealCard(id) {
   });
   initChat(id, d, participants || [], can_chat, can_manage_participants);
   initSupply(d);
-  $('#d-kp').onclick = () => {
+  if (can_manage_participants) $('#d-kp').onclick = () => {
     const q = new URLSearchParams({ deal: d.id, client: clientName(d.client_id) || '',
       object: d.title || '', address: d.address || '' });
     location.href = '/kp-generator.html?' + q.toString();
   };
-  $('#d-close').onclick = closeModal;
-  $('#d-edit').onclick = () => dealForm(d);
-  $('#d-service').onchange = async e => {
+  if (can_manage_participants) $('#d-edit').onclick = () => dealForm(d);
+  const serviceSelect = $('#d-service');
+  if (serviceSelect) serviceSelect.onchange = async e => {
     if (!e.target.value) return;
     try {
       await api('/api/deals/' + id, { method:'PUT', body:{ service: e.target.value } });
       S = await api('/api/state'); dealCard(id);
     } catch (err) { alert(err.message); dealCard(id); }
   };
-  const nextBtn = $('#d-next');
+  const nextBtn = can_manage_participants ? $('#d-next') : null;
   if (nextBtn) nextBtn.onclick = async () => {
     if (!confirm(`Создать отдельную сделку на ${nextSvc[1]} по этому объекту? Клиент, адрес и площадь подтянутся, останется указать сумму и предложить клиенту.`)) return;
-    const dt = new Date(Date.now() + 7*864e5).toISOString().slice(0,10);
+    const dt = addDateDays(localDateKey(), 7);
     try { await api('/api/deals', { method:'POST', body:{ title: d.title + ' — ' + nextSvc[0], client_id: d.client_id,
       stage:'new', service:nextSvc[0], address:d.address, area:d.area, source:d.source,
       next_step:`Предложить ${nextSvc[1]} после ${nextSvc[2]}`, next_step_date:dt } });
       closeModal(); tab = 'funnel'; await load();
     } catch (e) { alert(e.message); }
   };
-  const toDoneBtn = $('#d-to-done');
+  const toDoneBtn = can_manage_participants ? $('#d-to-done') : null;
   if (toDoneBtn) toDoneBtn.onclick = async () => {
     await api(`/api/deals/${id}/to-done`, { method:'POST' });
     S = await api('/api/state'); dealCard(id);
@@ -621,7 +764,7 @@ const SUPPLY_STATUS = { draft:'Черновик', pending:'На согласов
   rejected:'Отклонена', rfq:'Запрос КП', competitive:'Конкурентный лист',
   invoice_pending:'Счёт на согласовании', to_pay:'К оплате', paid:'Оплачена',
   delivery:'Доставка', received:'Принята', cancelled:'Отменена' };
-let supplyFilter = '', supplyQuery = '';
+let supplyFilter = '', supplyQuery = '', supplyDataCache = null;
 const supplyBadge = st => `<span class="badge ${['pending','invoice_pending'].includes(st) ? 'gold' : st === 'rejected' || st === 'cancelled' ? 'red' : ''}">${SUPPLY_STATUS[st] || st}</span>`;
 const fileToBase64 = file => new Promise((resolve, reject) => {
   const r = new FileReader();
@@ -650,7 +793,7 @@ async function estimateRows(file) {
     return rows;
   }
   if (name.endsWith('.doc')) throw new Error('Старый формат .doc не поддерживается — сохраните как .docx или Excel');
-  await loadScript('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js');
+  await loadScript('https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js');
   const wb = XLSX.read(new Uint8Array(buf), { type: 'array' });
   const rows = [];
   for (const sheetName of wb.SheetNames)
@@ -738,7 +881,7 @@ function readItemsEditor(prefix, withLimit) {
       request_item_id: row.dataset.requestItemId ? Number(row.dataset.requestItemId) : null };
   }).filter(x => x.name);
 }
-function supplierForm(s = {}, backDealId = null) {
+function supplierForm(s = {}, backDealId = null, returnToOffer = null) {
   modal(`<h2>${s.id ? 'Поставщик' : 'Новый поставщик'}</h2><div class="grid2">
     ${field('Название *', inp('sup-name', s.name))}
     ${field('Контактное лицо', inp('sup-contact', s.contact))}
@@ -751,8 +894,15 @@ function supplierForm(s = {}, backDealId = null) {
   /* Из реестра снабжения «Отмена»/сохранение закрывают окно (раньше здесь
      был только render() — окно оставалось висеть, закрывалось лишь кликом
      по фону). Из карточки объекта возвращаемся в карточку. */
-  const back = () => backDealId ? dealCard(backDealId)
-    : (closeModal(), tab = 'supply', render());
+  const back = async () => {
+    if (returnToOffer) {
+      const freshData = await api(`/api/deals/${backDealId}/supply`);
+      offerForm(returnToOffer.deal, freshData, returnToOffer.req, returnToOffer.draft);
+      return;
+    }
+    if (backDealId) { dealTab = 'supply'; await dealCard(backDealId); return; }
+    closeModal(); tab = 'supply'; render();
+  };
   $('#sup-cancel').onclick = back;
   $('#sup-save').onclick = async () => {
     try {
@@ -796,7 +946,7 @@ function budgetForm(deal, data) {
       await api(`/api/deals/${deal.id}/supply/budget`, { method: 'PUT',
         body: { budget_amount: $('#bud-amount').value === '' ? null : Number($('#bud-amount').value) } });
       const items = readItemsEditor('bud', true);
-      if (items.length) await api(`/api/deals/${deal.id}/supply/budget-items`, { method: 'POST',
+      await api(`/api/deals/${deal.id}/supply/budget-items`, { method: 'POST',
         body: { items, replace: $('#bud-replace').checked } });
       S = await api('/api/state'); dealTab = 'supply'; dealCard(deal.id);
     } catch (e) { $('#bud-err').textContent = e.message; }
@@ -832,14 +982,14 @@ function supplyRequestForm(deal, data, req = null) {
   $('#sr-submit').onclick = () => save(true);
   $('#sr-draft').onclick = () => save(false);
 }
-function offerForm(deal, data, req) {
-  const items = req.items.map(x => ({ name: x.name, qty: x.qty, unit: x.unit, price: '', request_item_id: x.id }));
+function offerForm(deal, data, req, draft = null) {
+  const items = draft?.rows || req.items.map(x => ({ name: x.name, qty: x.qty, unit: x.unit, price: '', request_item_id: x.id }));
   modal(`<h2>Предложение поставщика по заявке №${req.id}</h2>
     <div class="grid2">
-    ${field('Поставщик *', sel('of-supplier', [['', '— выберите —'], ...data.suppliers.map(s => [s.id, s.name])], ''))}
-    ${field('Доставка, ₽', inp('of-delivery', 0, 'number'))}
-    ${field('Срок поставки, дней', inp('of-days', '', 'number'))}
-    ${field('Условия оплаты', inp('of-terms', '', 'text', 'placeholder="например: предоплата 50%, отсрочка 14 дней"'))}
+    ${field('Поставщик *', sel('of-supplier', [['', '— выберите —'], ...data.suppliers.map(s => [s.id, s.name])], draft?.supplier_id || ''))}
+    ${field('Доставка, ₽', inp('of-delivery', draft?.delivery ?? 0, 'number'))}
+    ${field('Срок поставки, дней', inp('of-days', draft?.days ?? '', 'number'))}
+    ${field('Условия оплаты', inp('of-terms', draft?.terms ?? '', 'text', 'placeholder="например: предоплата 50%, отсрочка 14 дней"'))}
     </div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0">
       <button id="of-new-supplier">+ Новый поставщик</button>
@@ -871,8 +1021,18 @@ function offerForm(deal, data, req) {
       price: Number(get('price')) || 0, request_item_id: get('match') ? Number(get('match')) : null };
   }).filter(x => x.name);
   renderEditor(items);
+  if (draft?.file) {
+    try {
+      const transfer = new DataTransfer();
+      transfer.items.add(draft.file);
+      $('#of-file').files = transfer.files;
+    } catch { /* браузер может запретить восстановление FileList; цены и строки КП всё равно сохраняются */ }
+  }
   $('#of-cancel').onclick = () => { dealTab = 'supply'; dealCard(deal.id); };
-  $('#of-new-supplier').onclick = () => supplierForm({}, deal.id);
+  $('#of-new-supplier').onclick = () => supplierForm({}, deal.id, {
+    deal, req, draft: { supplier_id: $('#of-supplier').value, delivery: $('#of-delivery').value,
+      days: $('#of-days').value, terms: $('#of-terms').value, rows: readOfferRows(), file: $('#of-file').files[0] || null }
+  });
   $('#of-import').onclick = async () => {
     const file = $('#of-file').files[0];
     if (!file) return alert('Выберите счёт Excel или Word');
@@ -962,7 +1122,7 @@ function supplyRequestHtml(deal, data, req) {
     btns.push(`<button class="small danger" data-supply-action="cancel" data-req="${req.id}">Отменить</button>`);
   return `<div class="supply-req">
     <div class="row" style="border:none;padding-bottom:2px"><b>Заявка №${req.id} · ${esc(req.title)}</b>${supplyBadge(req.status)}
-      <span class="muted">${esc(req.created_by)} · ${new Date(req.created_at).toLocaleDateString('ru-RU')}
+      <span class="muted">${esc(req.created_by)} · ${new Date(req.created_at).toLocaleDateString('ru-RU', { timeZone: 'Europe/Moscow' })}
       ${req.limit_total ? '· лимит сметы ' + money(req.limit_total) : ''}
       ${req.payment_date ? '· оплата до ' + req.payment_date : ''}${req.delivery_date ? '· доставка ' + req.delivery_date : ''}
       ${req.paid_at ? '· оплачено ' + req.paid_at : ''}${req.received_at ? '· принято ' + req.received_at : ''}</span></div>
@@ -998,7 +1158,7 @@ async function initSupply(deal) {
     ${data.overrun ? `<div class="overdue">Перерасход бюджета снабжения: ${money(data.overrun)}</div>` : ''}
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0">
       <button class="primary" id="supply-new-request">+ Заявка на материалы</button>
-      <button id="supply-budget-edit">Бюджет и смета</button>
+      ${data.can_edit_budget ? '<button id="supply-budget-edit">Бюджет и смета</button>' : '<span class="muted">Изменять бюджет может владелец сделки или администратор</span>'}
       <button id="supply-new-supplier">+ Поставщик</button>
     </div>
     ${data.budget_items.length ? `<div class="muted">Позиции сметы: ${data.budget_items.map(x =>
@@ -1008,7 +1168,7 @@ async function initSupply(deal) {
     <h3 class="sec">Заявки на материалы</h3>
     ${data.requests.map(r => supplyRequestHtml(deal, data, r)).join('') || '<div class="muted">Заявок пока нет</div>'}`;
   $('#supply-new-request').onclick = () => supplyRequestForm(deal, data);
-  $('#supply-budget-edit').onclick = () => budgetForm(deal, data);
+  if (data.can_edit_budget) $('#supply-budget-edit').onclick = () => budgetForm(deal, data);
   $('#supply-new-supplier').onclick = () => supplierForm({}, deal.id);
   box.querySelectorAll('[data-edit-request]').forEach(b => b.onclick = () =>
     supplyRequestForm(deal, data, data.requests.find(r => r.id === Number(b.dataset.editRequest))));
@@ -1032,8 +1192,11 @@ async function initSupply(deal) {
     dealTab = 'supply'; dealCard(deal.id);
   });
   box.querySelectorAll('[data-approve-invoice]').forEach(b => b.onclick = () => {
-    const payment_date = prompt('Плановая дата оплаты (ГГГГ-ММ-ДД), можно пусто:', new Date().toISOString().slice(0, 10)) || '';
-    const delivery_date = prompt('Плановая дата доставки (ГГГГ-ММ-ДД), можно пусто:', '') || '';
+    const paymentInput = prompt('Плановая дата оплаты (ГГГГ-ММ-ДД), можно пусто:', localDateKey());
+    if (paymentInput === null) return;
+    const deliveryInput = prompt('Плановая дата доставки (ГГГГ-ММ-ДД), можно пусто:', '');
+    if (deliveryInput === null) return;
+    const payment_date = paymentInput.trim(), delivery_date = deliveryInput.trim();
     supplyAction(Number(b.dataset.approveInvoice), { action: 'approve_invoice', payment_date, delivery_date }, deal.id);
   });
   box.querySelectorAll('[data-supply-file]').forEach(el => el.onclick = e => {
@@ -1042,8 +1205,14 @@ async function initSupply(deal) {
     if (f) openViewer(f); else alert('Файл счёта прикреплён к документам сделки — обновите карточку');
   });
 }
-async function viewSupply() {
-  const data = await api('/api/supply');
+async function viewSupply(force = false) {
+  if (tab !== 'supply') return;
+  if (force || !supplyDataCache) {
+    const fresh = await api('/api/supply');
+    if (tab !== 'supply') return;
+    supplyDataCache = fresh;
+  }
+  const data = supplyDataCache;
   const q = supplyQuery.toLowerCase();
   const list = data.requests.filter(r => (!supplyFilter || r.status === supplyFilter) &&
     (!q || [r.deal_title, r.title, r.created_by].join(' ').toLowerCase().includes(q)));
@@ -1108,9 +1277,9 @@ function viewClients() {
         .map(sv => sv ? `<span class="badge">${esc(sv)}</span>` : '<span class="badge red">услуга не указана</span>').join('')}</div>
       <span class="muted">объектов: ${S.deals.filter(d => d.client_id === c.id).length}</span>
       <button class="small primary" data-c-open="${c.id}">Открыть</button>
-      <button class="small" data-c-service="${c.id}">+ Услуга клиенту</button>
+      ${canManageClientUI(c) ? `<button class="small" data-c-service="${c.id}">+ Услуга клиенту</button>
       <button class="small" data-c-edit="${c.id}">Изменить</button>
-      <button class="small danger" data-c-del="${c.id}">Удалить</button></div>`).join('') || '<div class="muted">Клиентов нет</div>'}</div>`;
+      <button class="small danger" data-c-del="${c.id}">Удалить</button>` : ''}</div>`).join('') || '<div class="muted">Клиентов нет</div>'}</div>`;
   $('#new-client').onclick = () => clientForm();
   $('#c-q').oninput = e => { clientQuery = e.target.value; const pos = e.target.selectionStart; viewClients();
     const i = $('#c-q'); i.focus(); i.setSelectionRange(pos, pos); };
@@ -1146,17 +1315,19 @@ function clientCard(c) {
       ${d.unread ? `<span class="badge red">${d.unread} непрочит.</span>` : ''}
     </div>`).join('') || '<div class="muted">Объектов пока нет</div>'}</div>
     <div style="display:flex;gap:10px;margin-top:14px;flex-wrap:wrap">
-      <button class="primary" id="cc-add-service">+ Услуга клиенту</button>
-      <button id="cc-edit">Изменить клиента</button>
+      ${canManageClientUI(c) ? '<button class="primary" id="cc-add-service">+ Услуга клиенту</button><button id="cc-edit">Изменить клиента</button>' : ''}
       <button id="cc-close">Закрыть</button></div>`);
   $('#cc-close').onclick = closeModal;
-  $('#cc-edit').onclick = () => clientForm(c);
-  $('#cc-add-service').onclick = () => dealForm({ client_id: c.id });
+  if (canManageClientUI(c)) {
+    $('#cc-edit').onclick = () => clientForm(c);
+    $('#cc-add-service').onclick = () => dealForm({ client_id: c.id });
+  }
   document.querySelectorAll('[data-client-deal]').forEach(el => el.onclick = () =>
     dealCard(Number(el.dataset.clientDeal)));
 }
 
 function clientForm(c = {}) {
+  if (c.id && !canManageClientUI(c)) return alert('Изменять клиента может администратор или создатель связанной сделки.');
   modal(`<h2>${c.id ? 'Клиент' : 'Новый клиент'}</h2><div class="grid2">
     ${field('Название *', inp('c-name', c.name, 'text', 'maxlength="200"'))}
     ${field('Контактное лицо', inp('c-contact', c.contact, 'text', 'maxlength="100"'))}
@@ -1211,7 +1382,7 @@ function taskForm() {
   };
 }
 function viewTasks() {
-  const todayStr = new Date().toISOString().slice(0,10);
+  const todayStr = localDateKey();
   $('#view').innerHTML = `<div class="toolbar"><button class="primary" id="new-task">+ Новая задача</button></div>
     <div class="list glass">${S.tasks.map(t => `<div class="row">
       <input type="checkbox" data-t-done="${t.id}" ${t.done?'checked':''} style="width:auto">
@@ -1232,40 +1403,63 @@ function viewTasks() {
 let analyticsPeriod = 'all';
 async function viewAnalytics() {
   const a = await api('/api/analytics');
+  if (tab !== 'analytics') return;
   const now = new Date();
+  const currentDateKey = localDateKey(now);
+  const [currentYear, currentMonth] = currentDateKey.split('-').map(Number);
   const inPeriod = d => {
     if (analyticsPeriod === 'all') return true;
-    const t = new Date(d.created_at);
-    if (analyticsPeriod === 'month') return t.getFullYear() === now.getFullYear() && t.getMonth() === now.getMonth();
-    if (analyticsPeriod === 'quarter') return t.getFullYear() === now.getFullYear() &&
-      Math.floor(t.getMonth() / 3) === Math.floor(now.getMonth() / 3);
-    return t.getFullYear() === now.getFullYear();
+    const createdKey = localDateKey(new Date(d.created_at));
+    const [year, month] = createdKey.split('-').map(Number);
+    if (analyticsPeriod === 'month') return createdKey.slice(0,7) === currentDateKey.slice(0,7);
+    if (analyticsPeriod === 'quarter') return year === currentYear &&
+      Math.floor((month - 1) / 3) === Math.floor((currentMonth - 1) / 3);
+    return year === currentYear;
   };
   const deals = S.deals.filter(inPeriod);
+  const periodDealIds = new Set(deals.map(d => d.id));
   const active = deals.filter(d => d.stage !== 'done' && d.stage !== 'refusal');
   const funnelSum = active.reduce((s, d) => s + (d.amount || 0), 0);
-  const debtSum = S.deals.reduce((s, d) => s + (d.debt || 0), 0);
-  const receivable = S.deals.reduce((s, d) => s + Math.max(0, (d.unpaid || 0) - (d.debt || 0)), 0);
-  const stalled = S.deals.filter(d => d.stalled);
-  const todayStr = now.toISOString().slice(0, 10);
-  const tasksToday = S.tasks.filter(t => !t.done && t.due_date && t.due_date <= todayStr).length;
+  const debtSum = deals.reduce((s, d) => s + (d.debt || 0), 0);
+  const receivable = deals.reduce((s, d) => s + Math.max(0, (d.unpaid || 0) - (d.debt || 0)), 0);
+  const stalled = deals.filter(d => d.stalled);
+  const tasksToday = S.tasks.filter(t => !t.done && t.due_date && t.due_date <= currentDateKey &&
+    (t.deal_id ? periodDealIds.has(t.deal_id) : inPeriod(t))).length;
+  const conversionBase = deals.filter(d => d.stage !== 'refusal');
+  const conversion = conversionBase.length
+    ? Math.round(conversionBase.filter(d => d.stage === 'done').length / conversionBase.length * 100) : 0;
+  const periodDeadlines = (a.deadlines || []).filter(d => periodDealIds.has(d.id));
+  const periodToPending = (a.to_pending || []).filter(d => periodDealIds.has(d.id));
+  const periodDebts = (a.debts || []).filter(d => periodDealIds.has(d.id));
+  const periodStalled = (a.stalled || []).filter(d => periodDealIds.has(d.id));
+  const periodPrescriptions = (a.prescriptions || []).filter(d => periodDealIds.has(d.id));
+  const periodSupplyRows = ((a.supply || {}).by_deal || []).filter(d => periodDealIds.has(d.deal_id));
+  const periodSupply = {
+    spent: periodSupplyRows.reduce((sum, d) => sum + (d.spent || 0), 0),
+    savings: periodSupplyRows.reduce((sum, d) => sum + (d.savings || 0), 0),
+    by_status: periodSupplyRows.reduce((acc, d) => {
+      for (const [status, count] of Object.entries(d.by_status || {})) acc[status] = (acc[status] || 0) + count;
+      return acc;
+    }, {}),
+  };
+  const periodSupplySignals = ((a.supply || {}).signals || []).filter(x => periodDealIds.has(x.deal_id));
   const signals = [];
-  for (const d of (a.deadlines || [])) signals.push({ tone: d.alert === 'overdue' ? 'red' : 'gold',
+  for (const d of periodDeadlines) signals.push({ tone: d.alert === 'overdue' ? 'red' : 'gold',
     text: d.alert === 'overdue' ? `Срок договора истёк: «${d.title}» — нужно ДС о продлении сроков`
       : d.alert === 'no_date' ? `Нет даты окончания договора: «${d.title}»`
       : `До конца договора ${d.days_left} дн.: «${d.title}»` });
-  for (const d of (a.to_pending || [])) signals.push({ tone: 'red',
+  for (const d of periodToPending) signals.push({ tone: 'red',
     text: `ТО за месяц не выполнено: «${d.title}» — выполнить до ${d.to_month_end}` });
-  for (const d of (a.debts || [])) signals.push({ tone: 'red', text: `Долг клиента ${money(d.debt)}: «${d.title}»` });
-  for (const d of (a.stalled || [])) signals.push({ tone: 'gold', text: `Завис объект: «${d.title}» (${STAGE_LABELS[d.stage]})` });
-  for (const x of ((a.supply || {}).signals || [])) signals.push({ tone: x.tone, text: x.text });
-  for (const d of (a.prescriptions || []).filter(x => x.overdue)) signals.push({ tone: 'red',
+  for (const d of periodDebts) signals.push({ tone: 'red', text: `Долг клиента ${money(d.debt)}: «${d.title}»` });
+  for (const d of periodStalled) signals.push({ tone: 'gold', text: `Завис объект: «${d.title}» (${STAGE_LABELS[d.stage]})` });
+  for (const x of periodSupplySignals) signals.push({ tone: x.tone, text: x.text });
+  for (const d of periodPrescriptions.filter(x => x.overdue)) signals.push({ tone: 'red',
     text: `Предписание МЧС просрочено: «${d.title}» — срок был ${d.deadline}` });
   const signalSig = signals.map(s => s.tone + ':' + s.text).join('|');
 
   /* Кольцо-реактор воронки по стадиям */
   const stageColors = { new:'#38e1ff', survey:'#4da3ff', proposal:'#8b7bff', contract:'#ffb03d', work:'#ff7a3d', done:'#3ddc97' };
-  const stageData = S.meta.stages.filter(s => s !== 'refusal').map(s => {
+  const stageData = S.meta.stages.filter(s => s !== 'refusal' && s !== 'done').map(s => {
     const ds = deals.filter(d => d.stage === s);
     return { stage: s, label: STAGE_LABELS[s], count: ds.length, sum: ds.reduce((x, d) => x + (d.amount || 0), 0) };
   });
@@ -1279,12 +1473,15 @@ async function viewAnalytics() {
       stroke-dashoffset="${-offset * C}" transform="rotate(-90 110 110)"><title>${x.label}: ${x.count} · ${money(x.sum)}</title></circle>`;
     offset += frac; return seg;
   }).join('');
-  const conv = i => i === 0 || !stageData[i - 1].count ? '—'
-    : Math.min(100, Math.round(stageData[i].count / stageData[i - 1].count * 100)) + '%';
+  const serviceRows = S.meta.services.map(service => {
+    const ds = deals.filter(d => d.service === service);
+    return { service, sum: ds.reduce((sum, d) => sum + (d.amount || 0), 0),
+      active: ds.filter(d => d.stage !== 'done' && d.stage !== 'refusal').length };
+  });
 
-  const maxService = Math.max(1, ...(a.services || []).map(x => x.sum));
+  const maxService = Math.max(1, ...serviceRows.map(x => x.sum));
   const chain = ['Проектирование', 'Монтаж', 'ТО'];
-  const servicesHtml = (a.services || []).map(x => `
+  const servicesHtml = serviceRows.map(x => `
     <div class="j-bar-row ${chain.includes(x.service) ? 'chain' : ''}">
       <span class="j-bar-label">${esc(x.service)}</span>
       <span class="j-bar"><i style="width:${Math.round(x.sum / maxService * 100)}%"></i></span>
@@ -1292,24 +1489,25 @@ async function viewAnalytics() {
 
   /* Деньги по месяцам заключения договоров, последние 6 месяцев */
   const months = [];
+  const [moscowYear, moscowMonth] = localDateKey(now).split('-').map(Number);
   for (let i = 5; i >= 0; i--) {
-    const dt = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    const dt = new Date(Date.UTC(moscowYear, moscowMonth - 1 - i, 1));
     const key = dt.toISOString().slice(0, 7);
-    const ds = S.deals.filter(d => (d.contract_date || '').startsWith(key));
-    months.push({ label: dt.toLocaleDateString('ru-RU', { month: 'short' }),
+    const ds = deals.filter(d => (d.contract_date || '').startsWith(key));
+    months.push({ label: dt.toLocaleDateString('ru-RU', { month: 'short', timeZone: 'UTC' }),
       sum: ds.reduce((s, d) => s + (d.contract_amount || 0), 0),
-      paid: ds.reduce((s, d) => s + (d.paid || 0), 0) });
+      paid: ds.reduce((s, d) => s + (d.advance || 0) + (d.paid || 0), 0) });
   }
   const maxMonth = Math.max(1, ...months.map(m => m.sum));
   const moneyHtml = months.map(m => `<div class="j-col">
       <div class="j-col-bars"><i class="sum" style="height:${Math.round(m.sum / maxMonth * 100)}%" title="Договоры: ${money(m.sum)}"></i>
-      <i class="paid" style="height:${Math.round(m.paid / maxMonth * 100)}%" title="Оплачено: ${money(m.paid)}"></i></div>
+      <i class="paid" style="height:${Math.round(m.paid / maxMonth * 100)}%" title="Получено (аванс + оплаты): ${money(m.paid)}"></i></div>
       <span>${m.label}</span></div>`).join('');
 
-  const radar = [...(a.deadlines || []).filter(d => d.contract_end_date).map(d => ({
+  const radar = [...periodDeadlines.filter(d => d.contract_end_date).map(d => ({
       title: d.title, date: d.contract_end_date, days: d.days_left, kind: 'договор' })),
-    ...(a.prescriptions || []).map(d => ({ title: d.title, date: d.deadline,
-      days: Math.round((new Date(d.deadline) - new Date(todayStr)) / 864e5), kind: 'предписание МЧС' }))]
+    ...periodPrescriptions.map(d => ({ title: d.title, date: d.deadline,
+      days: Math.round((Date.parse(`${d.deadline}T00:00:00.000Z`) - Date.parse(`${currentDateKey}T00:00:00.000Z`)) / 864e5), kind: 'предписание МЧС' }))]
     .sort((x, y) => x.days - y.days).slice(0, 8);
   const counts = obj => Object.entries(obj).sort((x, y) => y[1] - x[1]).map(([k, v]) =>
     `<div class="row"><span style="flex:1">${esc(k)}</span><b class="j-num">${v}</b></div>`).join('')
@@ -1318,7 +1516,7 @@ async function viewAnalytics() {
   $('#view').innerHTML = `<div class="jarvis">
     <div class="j-head glass">
       <div><div class="j-title">ЛУЧ · АНАЛИТИКА</div>
-      <div class="muted">${now.toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' })} ·
+      <div class="muted">${now.toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Europe/Moscow' })} ·
         ${signals.length ? `<span class="overdue">сигналов внимания: ${signals.length}</span>` : 'все системы в норме'}</div></div>
       <div class="j-period">${[['month','Месяц'],['quarter','Квартал'],['year','Год'],['all','Всё время']]
         .map(([k, l]) => `<button data-period="${k}" class="${analyticsPeriod === k ? 'active' : ''}">${l}</button>`).join('')}</div>
@@ -1326,8 +1524,8 @@ async function viewAnalytics() {
     <div class="j-kpis">
       ${[['active', active.length, '', 'объектов в работе'], ['funnel', funnelSum, 'money', 'сумма воронки'],
          ['debt', debtSum, 'money', 'долги по договорам'], ['receivable', receivable, 'money', 'к получению по договорам'],
-         ['stalled', stalled.length, '', 'зависших объектов'], ['tasks', tasksToday, '', 'задач на сегодня']]
-        .map(([k, v, fmt, l]) => `<div class="j-kpi glass"><div class="j-num j-kpi-v" data-anim-key="j-${k}" data-anim-num="${v}" ${fmt ? `data-anim-fmt="${fmt}"` : ''}>${fmt === 'money' ? money(v) : v}</div><div class="muted">${l}</div></div>`).join('')}
+         ['stalled', stalled.length, '', 'зависших объектов'], ['conversion', conversion, 'percent', 'конверсия в сдачу МЧС'], ['tasks', tasksToday, '', 'задач на сегодня']]
+        .map(([k, v, fmt, l]) => `<div class="j-kpi glass"><div class="j-num j-kpi-v" data-anim-key="j-${k}" data-anim-num="${v}" ${fmt ? `data-anim-fmt="${fmt}"` : ''}>${fmt === 'money' ? money(v) : fmt === 'percent' ? v + '%' : v}</div><div class="muted">${l}</div></div>`).join('')}
     </div>
     <div class="j-grid">
       <section class="j-panel glass j-ring-panel"><h2>Воронка</h2>
@@ -1340,9 +1538,9 @@ async function viewAnalytics() {
           <div class="j-ring-center"><div class="j-num">${money(funnelSum)}</div><div class="muted">воронка · ${active.length} объектов</div></div>
         </div>
         <div id="j-stage-info" class="muted" style="text-align:center">Нажмите на сегмент кольца или стадию</div>
-        ${stageData.map((x, i) => `<div class="row j-stage" data-stage="${x.stage}" style="cursor:pointer">
+        ${stageData.map(x => `<div class="row j-stage" data-stage="${x.stage}" style="cursor:pointer">
           <span class="j-dot" style="background:${stageColors[x.stage]}"></span>
-          <span style="flex:1">${x.label}</span><span class="muted">конв. ${conv(i)}</span>
+          <span style="flex:1">${x.label}</span>
           <b class="j-num">${x.count} · ${money(x.sum)}</b></div>`).join('')}
       </section>
       <section class="j-panel glass"><h2>Сигналы Джарвиса</h2>
@@ -1357,16 +1555,16 @@ async function viewAnalytics() {
       <section class="j-panel glass"><h2>Услуги</h2>
         <div class="muted" style="margin-bottom:8px">Цепочка: Проектирование → Монтаж → ТО</div>${servicesHtml}</section>
       <section class="j-panel glass"><h2>Деньги по месяцам</h2>
-        <div class="muted">Договоры (оранжевый) и оплачено (голубой), по дате заключения</div>
+        <div class="muted">Сумма договоров и получено (аванс + доп. оплаты), по дате заключения</div>
         <div class="j-chart">${moneyHtml}</div></section>
       <section class="j-panel glass"><h2>Снабжение</h2>
-        <div class="row"><span style="flex:1">Закуплено по согласованным счетам</span><b class="j-num">${money((a.supply || {}).spent)}</b></div>
-        <div class="row"><span style="flex:1">Экономия против сметы</span><b class="j-num">${money((a.supply || {}).savings)}</b></div>
-        ${Object.entries((a.supply || {}).by_status || {}).map(([k, v]) =>
+        <div class="row"><span style="flex:1">Закуплено по согласованным счетам</span><b class="j-num">${money(periodSupply.spent)}</b></div>
+        <div class="row"><span style="flex:1">Экономия против сметы</span><b class="j-num">${money(periodSupply.savings)}</b></div>
+        ${Object.entries(periodSupply.by_status).map(([k, v]) =>
           `<div class="row"><span style="flex:1">${SUPPLY_STATUS[k] || k}</span><b class="j-num">${v}</b></div>`).join('') || '<div class="muted">Заявок снабжения пока нет</div>'}
       </section>
-      <section class="j-panel glass"><h2>Источники заявок</h2>${counts(a.sources)}</section>
-      <section class="j-panel glass"><h2>Причины отказа</h2>${counts(a.refusals)}</section>
+      <section class="j-panel glass"><h2>Источники заявок</h2>${counts(deals.reduce((acc, d) => { const k = d.source || 'Не указан'; acc[k] = (acc[k] || 0) + 1; return acc; }, {}))}</section>
+      <section class="j-panel glass"><h2>Причины отказа</h2>${counts(deals.filter(d => d.stage === 'refusal').reduce((acc, d) => { const k = d.refusal_reason || 'Не указана'; acc[k] = (acc[k] || 0) + 1; return acc; }, {}))}</section>
     </div></div>`;
   animateNumbers($('#view'));
   prevSignalSig = signalSig;
@@ -1383,11 +1581,11 @@ async function viewJournal() {
     user_disable:'отключил пользователя', user_enable:'включил пользователя' };
   $('#view').innerHTML = `<div class="list glass"><h2>Журнал действий ${a.scope === 'own' ? '(ваши действия)' : '(все пользователи)'}</h2>
     <table><tr><th>Когда</th><th>Кто</th><th>Действие</th><th>Что</th></tr>
-    ${a.rows.map(r => `<tr><td>${new Date(r.created_at).toLocaleString('ru-RU')}</td><td>${esc(r.login)}</td>
+    ${a.rows.map(r => `<tr><td>${new Date(r.created_at).toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' })}</td><td>${esc(r.login)}</td>
       <td>${ACTION[r.action] || r.action}</td><td>${esc(r.summary)}</td></tr>`).join('')}</table></div>
     ${me.role === 'admin' ? `<div class="list glass" style="margin-top:12px"><h2>Удалённые записи (мягкое удаление)</h2>
       ${a.deleted.map(d => `<div class="row"><span class="badge">${esc(d.entity)}</span>
-        <span style="flex:1">${esc(d.title)}</span><span class="muted">удалил ${esc(d.updated_by)} · ${new Date(d.deleted_at).toLocaleString('ru-RU')}</span></div>`).join('')
+        <span style="flex:1">${esc(d.title)}</span><span class="muted">удалил ${esc(d.updated_by)} · ${new Date(d.deleted_at).toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' })}</span></div>`).join('')
         || '<div class="muted">Удалённых записей нет</div>'}</div>` : ''}`;
 }
 
@@ -1416,7 +1614,7 @@ async function viewUsers() {
       <td>${u.disabled ? '<span class="muted">—</span>'
         : u.online ? '<span class="online-dot on"></span>онлайн'
         : `<span class="online-dot"></span><span class="muted">${lastSeenText(u.last_seen_at)}</span>`}</td>
-      <td>${new Date(u.created_at).toLocaleDateString('ru-RU')}</td>
+      <td>${new Date(u.created_at).toLocaleDateString('ru-RU', { timeZone: 'Europe/Moscow' })}</td>
       <td style="white-space:nowrap">
         <button class="small" data-u-reset="${u.id}">Сбросить пароль</button>
         ${u.login !== me.login ? `<button class="small ${u.disabled ? '' : 'danger'}" data-u-toggle="${u.id}" data-disabled="${u.disabled ? 0 : 1}">
@@ -1484,12 +1682,12 @@ function updateChatsBadge() {
 function chatListTime(iso) {
   if (!iso) return '';
   const dt = new Date(iso);
-  const today = new Date().toLocaleDateString('ru-RU');
-  const yest = new Date(Date.now() - 864e5).toLocaleDateString('ru-RU');
-  const key = dt.toLocaleDateString('ru-RU');
-  if (key === today) return dt.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+  const today = new Date().toLocaleDateString('ru-RU', { timeZone: 'Europe/Moscow' });
+  const yest = new Date(Date.now() - 864e5).toLocaleDateString('ru-RU', { timeZone: 'Europe/Moscow' });
+  const key = dt.toLocaleDateString('ru-RU', { timeZone: 'Europe/Moscow' });
+  if (key === today) return dt.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Moscow' });
   if (key === yest) return 'вчера';
-  return dt.toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' });
+  return dt.toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', timeZone: 'Europe/Moscow' });
 }
 function renderChatsItems() {
   const box = $('#chats-items');
@@ -1671,9 +1869,9 @@ function renderAddParticipant(deal) {
 }
 function chatMessageHtml(msg, prevDate, isNew = false) {
   const dt = new Date(msg.created_at);
-  const dateKey = dt.toLocaleDateString('ru-RU');
-  const todayKey = new Date().toLocaleDateString('ru-RU');
-  const yKey = new Date(Date.now() - 864e5).toLocaleDateString('ru-RU');
+  const dateKey = dt.toLocaleDateString('ru-RU', { timeZone: 'Europe/Moscow' });
+  const todayKey = new Date().toLocaleDateString('ru-RU', { timeZone: 'Europe/Moscow' });
+  const yKey = new Date(Date.now() - 864e5).toLocaleDateString('ru-RU', { timeZone: 'Europe/Moscow' });
   const sep = dateKey !== prevDate
     ? `<div class="chat-date">${dateKey === todayKey ? 'Сегодня' : dateKey === yKey ? 'Вчера' : dateKey}</div>` : '';
   const mine = msg.login === me.login;
@@ -1686,7 +1884,7 @@ function chatMessageHtml(msg, prevDate, isNew = false) {
       ${mine ? '' : `<div class="chat-author">${esc(msg.login)}</div>`}
       ${msg.text ? `<div class="chat-text">${esc(msg.text).replace(/\n/g, '<br>')}</div>` : ''}
       ${file}
-      <div class="chat-time">${dt.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}</div>
+      <div class="chat-time">${dt.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Moscow' })}</div>
     </div></div>` };
 }
 function appendChatMessages(messages, deal) {
@@ -1695,13 +1893,17 @@ function appendChatMessages(messages, deal) {
   if (chatState.lastId === 0) box.innerHTML = '';
   let prevDate = chatState.lastDate || '';
   let html = '';
-  /* анимируем только сообщения, пришедшие после первой загрузки истории */
+  chatState.seenIds ||= new Set();
+  /* Защита от параллельных poll/send, вернувших одно и то же сообщение. */
   const isNewBatch = !!chatState.loaded;
   for (const msg of messages) {
+    if (chatState.seenIds.has(msg.id)) continue;
+    chatState.seenIds.add(msg.id);
     const r = chatMessageHtml(msg, prevDate, isNewBatch);
     prevDate = r.dateKey; html += r.html;
     chatState.lastId = Math.max(chatState.lastId, msg.id);
   }
+  if (!html) return;
   chatState.lastDate = prevDate;
   box.insertAdjacentHTML('beforeend', html);
   box.querySelectorAll('[data-chat-file]').forEach(el => {
@@ -1716,27 +1918,31 @@ function appendChatMessages(messages, deal) {
   });
 }
 async function pollChat(deal, first = false) {
-  if (!chatState || chatState.dealId !== deal.id) return;
+  if (!chatState || chatState.dealId !== deal.id || chatState.polling) return;
+  const activeChat = chatState;
   const box = $('#chat-messages');
   if (!box) return;
   const stick = first || chatNearBottom(box);
+  activeChat.polling = true;
   try {
-    const r = await api(`/api/deals/${deal.id}/messages?after=${chatState.lastId}`);
+    const r = await api(`/api/deals/${deal.id}/messages?after=${activeChat.lastId}`);
+    if (chatState !== activeChat) return;
     if (r.messages.length) {
       appendChatMessages(r.messages, deal);
       if (stick) scrollChatBottom();
-      await api(`/api/deals/${deal.id}/read`, { method: 'POST', body: { last_read_message_id: chatState.lastId } });
+      await api(`/api/deals/${deal.id}/read`, { method: 'POST', body: { last_read_message_id: activeChat.lastId } });
       const sd = S.deals.find(x => x.id === deal.id); if (sd) sd.unread = 0;
       updateChatsBadge();
       if (tab === 'chats') refreshChatsList();
     } else if (first) {
       box.innerHTML = '<div class="muted" style="padding:12px">Пока пусто. Напишите первое сообщение команде по этому объекту.</div>';
     }
-    if (first) chatState.loaded = true;
-    if (JSON.stringify(r.participants) !== JSON.stringify(chatState.participants)) {
-      chatState.participants = r.participants; renderParticipants(deal); renderAddParticipant(deal);
+    if (first) activeChat.loaded = true;
+    if (JSON.stringify(r.participants) !== JSON.stringify(activeChat.participants)) {
+      activeChat.participants = r.participants; renderParticipants(deal); renderAddParticipant(deal);
     }
   } catch (e) { /* опрос не должен мешать работе */ }
+  finally { if (chatState === activeChat) activeChat.polling = false; }
 }
 function initChat(dealId, deal, participants, canChat, canManage) {
   chatState = { dealId, lastId: 0, lastDate: '', participants, canManage };
@@ -1793,7 +1999,12 @@ function loadScript(src) {
   return new Promise((resolve, reject) => {
     if (document.querySelector(`script[src="${src}"]`)) return resolve();
     const s = document.createElement('script');
-    s.src = src; s.onload = resolve; s.onerror = reject;
+    s.src = src;
+    if (src === 'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js') {
+      s.integrity = 'sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT';
+      s.crossOrigin = 'anonymous';
+    }
+    s.onload = resolve; s.onerror = reject;
     document.head.appendChild(s);
   });
 }
@@ -1934,7 +2145,7 @@ function kpSearchInjected() {
   }
   window.addEventListener('message', e => {
     const d = e.data || {};
-    if (d.type !== 'crm-doc-search') return;
+    if (e.source !== parent || d.type !== 'crm-doc-search') return;
     clear();
     const q = fold(String(d.query || '').trim());
     if (q.length < 2) return;
@@ -2158,15 +2369,16 @@ function initViewerSearch(root, body, ext) {
   };
 }
 
-const PDFJS_VERSION = '3.11.174';
 async function renderPdfViewer(body, viewUrl, search) {
-  await loadScript(`https://cdnjs.cloudflare.com/ajax/libs/pdf.js/${PDFJS_VERSION}/pdf.min.js`);
-  if (!window.pdfjsLib) throw new Error('pdf.js не загрузился');
-  pdfjsLib.GlobalWorkerOptions.workerSrc =
-    `https://cdnjs.cloudflare.com/ajax/libs/pdf.js/${PDFJS_VERSION}/pdf.worker.min.js`;
+  /* PDF.js 6.x — ES module; worker также загружается локально с того же origin. */
+  const pdfjsLib = await import('/vendor/pdf.mjs');
+  pdfjsLib.GlobalWorkerOptions.workerSrc = '/vendor/pdf.worker.mjs';
   const r = await fetch(viewUrl);
   if (!r.ok) { const e = new Error('нет доступа'); e.access = true; throw e; }
-  const pdf = await pdfjsLib.getDocument({ data: await r.arrayBuffer() }).promise;
+  /* Defense in depth: отключаем eval даже в исправленной версии PDF.js. */
+  const pdf = await pdfjsLib.getDocument({
+    data: await r.arrayBuffer(), isEvalSupported: false
+  }).promise;
   body.innerHTML = '<div class="pdf-pages"></div>';
   const wrap = body.querySelector('.pdf-pages');
   const targetWidth = Math.max(300, Math.min(920, (body.clientWidth || 860) - 28));
@@ -2234,7 +2446,8 @@ async function renderHtmlViewer(body, viewUrl, search) {
   const r = await fetch(viewUrl);
   if (!r.ok) throw new Error('нет доступа');
   const html = await r.text();
-  const injected = `<script>(${kpSearchInjected.toString()})();<\/script>`;
+  const nonceAttr = CSP_NONCE ? ` nonce="${CSP_NONCE}"` : '';
+  const injected = `<script${nonceAttr}>(${kpSearchInjected.toString()})();<\/script>`;
   let withSearch = /<\/body>/i.test(html)
     ? html.replace(/<\/body>/i, injected + '</body>') : html + injected;
   if (!/<base[\s>]/i.test(withSearch))
@@ -2268,7 +2481,7 @@ async function openViewer(f) {
     <div class="viewer glass">
       <div class="viewer-head">
         <div class="viewer-head-main"><b class="viewer-title" title="${esc(f.filename)}">${esc(f.filename)}</b>
-          <div class="viewer-meta muted">Стадия: ${STAGE_LABELS[f.stage] || esc(f.stage || '—')} · загрузил ${esc(f.uploaded_by || '—')}${f.created_at ? ' · ' + new Date(f.created_at).toLocaleString('ru-RU') : ''}${f.size ? ' · ' + Math.max(1, Math.round(f.size / 1024)) + ' КБ' : ''}</div></div>
+          <div class="viewer-meta muted">Стадия: ${STAGE_LABELS[f.stage] || esc(f.stage || '—')} · загрузил ${esc(f.uploaded_by || '—')}${f.created_at ? ' · ' + new Date(f.created_at).toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' }) : ''}${f.size ? ' · ' + Math.max(1, Math.round(f.size / 1024)) + ' КБ' : ''}</div></div>
         <div class="viewer-actions">
           <span id="viewer-zoom"></span>
           <a href="/api/files/${f.id}" download><button class="primary small">⬇ Скачать оригинал</button></a>
@@ -2326,14 +2539,16 @@ async function openViewer(f) {
       body.innerHTML = `<div class="viewer-doc">${await docxPreviewHtml(await r.arrayBuffer())}</div>`;
       search.setDom();
     } else if (ext === 'xlsx' || ext === 'xls') {
-      await loadScript('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js');
+      await loadScript('https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js');
       const r = await fetch(viewUrl);
       if (!r.ok) throw new Error('нет доступа');
       const wb = XLSX.read(await r.arrayBuffer(), { type: 'array' });
-      body.innerHTML = wb.SheetNames.map(name =>
-        `<div class="viewer-sheet"><h4>${esc(name)}</h4><div class="viewer-sheet-scroll">${
-          XLSX.utils.sheet_to_html(wb.Sheets[name]).replace(/<script[\s\S]*?<\/script>/gi, '')
-            .replace(/\son\w+="[^"]*"/gi, '')}</div></div>`).join('');
+      body.innerHTML = wb.SheetNames.map(name => {
+        const rows = XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, defval: '' });
+        const table = `<table><tbody>${rows.map(row =>
+          `<tr>${row.map(cell => `<td>${esc(cell)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+        return `<div class="viewer-sheet"><h4>${esc(name)}</h4><div class="viewer-sheet-scroll">${table}</div></div>`;
+      }).join('');
       search.setDom();
     } else {
       fallback(`Предпросмотр для .${ext} недоступен в CRM — скачайте оригинал, он откроется в своей программе.`);
