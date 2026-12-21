@@ -1427,18 +1427,20 @@ async function api(req, res, url) {
     if (!title) return send(res, 400, { error: 'Нужно название задачи' });
     const clientId = b.client_id ? Number(b.client_id) : null;
     const dealId = b.deal_id ? Number(b.deal_id) : null;
+    const linkedDeal = dealId
+      ? db.prepare('SELECT * FROM deals WHERE id=? AND deleted_at IS NULL').get(dealId) : null;
+    if (dealId && !linkedDeal) return send(res, 400, { error: 'Объект не найден' });
+    if (linkedDeal && !canAccessDeal(user, linkedDeal))
+      return send(res, 403, { error: 'Нет доступа к выбранному объекту' });
     if (clientId) {
       const client = db.prepare('SELECT * FROM clients WHERE id=? AND deleted_at IS NULL').get(clientId);
       if (!client) return send(res, 400, { error: 'Клиент не найден' });
-      if (!canManageClient(user, client)) return send(res, 403, { error: 'Нет доступа к выбранному клиенту' });
+      const hasLinkedDealAccess = linkedDeal && linkedDeal.client_id === clientId && canAccessDeal(user, linkedDeal);
+      if (!canManageClient(user, client) && !hasLinkedDealAccess)
+        return send(res, 403, { error: 'Нет доступа к выбранному клиенту' });
     }
-    if (dealId) {
-      const deal = db.prepare('SELECT * FROM deals WHERE id=? AND deleted_at IS NULL').get(dealId);
-      if (!deal) return send(res, 400, { error: 'Объект не найден' });
-      if (!canAccessDeal(user, deal)) return send(res, 403, { error: 'Нет доступа к выбранному объекту' });
-      if (clientId && deal.client_id && deal.client_id !== clientId)
-        return send(res, 400, { error: 'Клиент задачи не совпадает с клиентом объекта' });
-    }
+    if (linkedDeal && clientId && linkedDeal.client_id && linkedDeal.client_id !== clientId)
+      return send(res, 400, { error: 'Клиент задачи не совпадает с клиентом объекта' });
     const r = db.prepare(`INSERT INTO tasks(title,client_id,deal_id,due_date,created_by,updated_by,created_at,updated_at)
       VALUES(?,?,?,?,?,?,?,?)`).run(title, clientId, dealId, str(b.due_date, 32), user.login, user.login, now(), now());
     audit(user.login, 'create', 'task', Number(r.lastInsertRowid), `Создана задача «${title}»`);
