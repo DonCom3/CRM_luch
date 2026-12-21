@@ -489,7 +489,8 @@ async function leadCard(id) {
     </div><div class="err" id="lead-event-error"></div>
     ${events.map(e=>`<div class="event"><span class="badge">${e.kind==='stage'?'Этап':(KIND_LABELS[e.kind]||'Комментарий')}</span> ${esc(e.text)}<div class="muted">${esc(e.created_by)} · ${new Date(e.created_at).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})}</div></div>`).join('')||'<div class="muted">История пока пуста</div>'}
     <div class="row" style="margin-top:14px;flex-wrap:wrap">
-      ${!l.converted_deal_id&&l.stage!=='lost'?'<button class="primary" id="lead-convert">Заключить сделку → передать в объекты</button>':''}
+      ${!l.converted_deal_id&&l.stage==='negotiation'?'<button class="primary" id="lead-convert">Договор подписан → передать в объекты</button>':''}
+      ${!l.converted_deal_id&&l.stage!=='lost'&&l.stage!=='negotiation'?'<span class="muted">Передача в объекты доступна на этапе «Переговоры» после подписания договора.</span>':''}
       ${!l.converted_deal_id&&(me.role==='admin'||l.created_by===me.login)?'<button id="lead-edit">Изменить</button>':''}
       ${l.converted_deal_id?'<button class="primary" id="lead-open-object">Открыть объект №'+l.converted_deal_id+'</button>':''}
       ${!l.converted_deal_id&&(me.role==='admin'||l.created_by===me.login)?'<button class="danger" id="lead-delete">Удалить продажу</button>':''}
@@ -515,13 +516,21 @@ async function leadCard(id) {
 }
 
 function viewFunnel() {
-  const deals=S.deals.filter(d=>(!filterService||(filterService==='__none__'?!d.service:d.service===filterService))&&(!onlyStalled||d.stalled));
-  $('#view').innerHTML=`<div class="section-intro"><div><h2>Объекты</h2><p>Исполнение заключённых договоров: договор, работы, сдача и закрытие.</p></div></div>
+  const objectStages = S.meta.object_stages || ['contract','work','done','refusal'];
+  const matchesFilters = d => (!filterService || (filterService === '__none__' ? !d.service : d.service === filterService)) &&
+    (!onlyStalled || d.stalled);
+  const deals = S.deals.filter(d => objectStages.includes(d.stage) && matchesFilters(d));
+  const legacyDeals = S.deals.filter(d => ['new','survey','proposal'].includes(d.stage) && matchesFilters(d));
+  $('#view').innerHTML = `<div class="section-intro"><div><h2>Объекты</h2><p>Здесь ведём только подписанные договоры: от передачи в исполнение до сдачи и закрытия.</p></div></div>
     <div class="toolbar"><select id="f-service"><option value="">Все услуги</option>${S.meta.services.map(s=>`<option ${s===filterService?'selected':''}>${esc(s)}</option>`).join('')}
       <option value="__none__" ${filterService==='__none__'?'selected':''}>Без услуги</option></select>
       <label style="margin:0"><input type="checkbox" id="f-stalled" style="width:auto" ${onlyStalled?'checked':''}> Только зависшие</label></div>
-    <div class="stage-chips">${S.meta.stages.map(stage=>`<button data-mstage="${stage}" class="${mobileStage===stage?'active':''}">${STAGE_LABELS[stage]} · ${deals.filter(d=>d.stage===stage).length}</button>`).join('')}</div>
-    <div class="kanban">${S.meta.stages.map(stage=>{const col=deals.filter(d=>d.stage===stage);return `<div class="col glass ${mobileStage===stage?'mobile-active':''}">
+    ${legacyDeals.length ? `<section class="legacy-deals"><div class="legacy-deals-head"><b>Старые заявки до договора</b><span>${legacyDeals.length} · сохранены из прежней версии CRM</span></div>
+      <p>Эти записи созданы до разделения продаж и исполнения. Они не перенесены автоматически, чтобы не менять историю. Откройте запись, чтобы посмотреть данные.</p>
+      <div class="legacy-deals-list">${legacyDeals.map(d=>`<button type="button" class="legacy-deal" data-legacy-deal="${d.id}"><span><b>${esc(d.title)}</b><small>${esc(clientName(d.client_id))} · ${STAGE_LABELS[d.stage]}</small></span><b>${money(d.amount)}</b></button>`).join('')}</div>
+    </section>` : ''}
+    <div class="stage-chips">${objectStages.map(stage=>`<button data-mstage="${stage}" class="${mobileStage===stage?'active':''}">${STAGE_LABELS[stage]} · ${deals.filter(d=>d.stage===stage).length}</button>`).join('')}</div>
+    <div class="kanban object-kanban">${objectStages.map(stage=>{const col=deals.filter(d=>d.stage===stage);return `<div class="col glass ${mobileStage===stage?'mobile-active':''}">
       <h3>${STAGE_LABELS[stage]} <span class="sum">${col.length} · ${money(col.reduce((sum,d)=>sum+(d.amount||0),0))}</span></h3>
       ${col.map(d=>`<button type="button" class="card glass object-card ${d.stalled?'stalled':''} ${d.id===glowDealId?'card-glow':''}" data-deal="${d.id}">
         <span class="t">${esc(d.title)}${d.unread?`<span class="unread-badge" title="Непрочитанные сообщения в чате объекта">${d.unread}</span>`:''}</span>
@@ -535,6 +544,7 @@ function viewFunnel() {
   $('#f-service').onchange=e=>{filterService=e.target.value;viewFunnel();};
   $('#f-stalled').onchange=e=>{onlyStalled=e.target.checked;viewFunnel();};
   document.querySelectorAll('[data-deal]').forEach(b=>b.onclick=()=>dealCard(Number(b.dataset.deal)));
+  document.querySelectorAll('[data-legacy-deal]').forEach(b=>b.onclick=()=>dealCard(Number(b.dataset.legacyDeal)));
   if(glowDealId){const g=glowDealId;setTimeout(()=>{if(glowDealId===g)glowDealId=null;},900);}
 }
 
