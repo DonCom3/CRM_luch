@@ -644,7 +644,6 @@ async function dealCard(id) {
       object: d.title || '', address: d.address || '' });
     location.href = '/kp-generator.html?' + q.toString();
   };
-  $('#d-close').onclick = closeModal;
   if (can_manage_participants) $('#d-edit').onclick = () => dealForm(d);
   const serviceSelect = $('#d-service');
   if (serviceSelect) serviceSelect.onchange = async e => {
