@@ -288,7 +288,7 @@ function calculateSupplyCost({ budgetItems = [], requests = [] } = {}) {
   const selectedStatuses = new Set(['invoice_pending','to_pay','paid','delivery','received']);
   const budgetById = new Map(budgetItems.map(x => [Number(x.id), x]));
   const normalize = value => String(value || '').toLocaleLowerCase('ru-RU')
-    .replace(/ё/g, 'е').replace(/[^\\p{L}\\p{N}]+/gu, ' ').trim().replace(/\\s+/g, ' ');
+    .replace(/ё/g, 'е').replace(/[^a-zа-я0-9]+/gi, ' ').trim().replace(/[ ]+/g, ' ');
   const itemKey = item => normalize(item.name) + '|' + normalize(item.unit || 'шт');
   const budgetByKey = new Map();
   for (const budget of budgetItems) {
