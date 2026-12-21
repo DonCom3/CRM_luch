@@ -856,7 +856,7 @@ input[type="file"]::file-selector-button:hover{border-color:var(--accent);color:
     min-width:0;max-width:100%;box-sizing:border-box;font-size:16px
   }
   #view .grid2,#view .grid3,#view .form-grid,.modal .grid2,.modal .grid3{
-    grid-template-columns:repeat(2,minmax(0,1fr));min-width:0
+    grid-template-columns:minmax(0,1fr);min-width:0
   }
   #view .toolbar{min-width:0;flex-wrap:wrap}
   #view table{display:block;max-width:100%;overflow-x:auto}
