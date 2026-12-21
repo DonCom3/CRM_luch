@@ -94,7 +94,7 @@ async function api(path, opts = {}) {
       body: opts.body ? bodyText : undefined });
     const data = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(data.error || 'Ошибка запроса');
-    if (method !== 'GET' && /\/api\/(supply|suppliers)(\/|$)/.test(path))
+    if (method !== 'GET' && (/\/api\/(supply|suppliers)(\/|$)|\/api\/deals\/\d+\/supply(\/|$)/.test(path)))
       supplyDataCache = null;
     return data;
   })();
