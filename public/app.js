@@ -197,7 +197,7 @@ function render() {
   const stalled = S.deals.filter(d => d.stalled).length;
   const todayStr = localDateKey();
   const tasksToday = S.tasks.filter(t => !t.done && t.due_date && t.due_date <= todayStr).length;
-  const alerts = S.deals.filter(d => d.deadline_alert || d.to_pending);
+  const alerts = S.deals.filter(d => d.attention_visible && (d.deadline_alert || d.to_pending));
   const supplyAlerts = S.supply_signals || [];
   const toPending = S.deals.filter(d => d.to_pending).length;
   const alertSig = alerts.map(d => d.id + ':' + (d.deadline_alert || '') + (d.to_pending ? ':to' : '')).join(',')
