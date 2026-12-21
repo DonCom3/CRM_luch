@@ -1207,3 +1207,246 @@ header.top .logo-box img{filter:drop-shadow(0 1px 2px rgba(0,0,0,.2))}
   .object-kanban{grid-template-columns:repeat(4,minmax(205px,1fr))}
   .legacy-deals-list{grid-template-columns:minmax(0,1fr)}
 }
+
+
+/* ==========================================================================
+   LUCH CRM — FINAL LAYOUT NORMALIZATION
+   One responsive spacing system. Overrides legacy duplicate layout rules.
+   ========================================================================== */
+:root{
+  --space-1:4px;
+  --space-2:8px;
+  --space-3:12px;
+  --space-4:16px;
+  --space-5:20px;
+  --space-6:24px;
+  --content-pad:24px;
+}
+html,body{width:100%;max-width:100%;overflow-x:clip}
+body{min-width:320px}
+.wrap{
+  width:100%;
+  max-width:none;
+  margin:0;
+  padding:20px var(--content-pad) 36px 252px;
+}
+.wrap>*{min-width:0;max-width:100%}
+header.top{
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto auto;
+  grid-template-areas:"brand profile actions";
+  align-items:center;
+  gap:12px 16px;
+  width:100%;
+  min-width:0;
+  margin:0 0 16px;
+  padding:10px 14px;
+}
+header.top .brand-lockup,
+header.top .top-meta,
+header.top .top-actions{min-width:0}
+header.top .top-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px}
+header.top .top-actions>*{min-width:0}
+header.top .top-actions #push-ui{display:flex;align-items:center;justify-content:center}
+header.top .top-actions #push-ui button{max-width:100%}
+
+.wrap>.stats{margin:0 0 16px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0}
+.wrap>#alert-banner{margin:0 0 16px!important}
+#view{
+  display:block;
+  width:100%;
+  max-width:100%;
+  min-width:0;
+  margin:0;
+  padding:0;
+  overflow-x:clip;
+}
+#view>*{min-width:0;max-width:100%}
+#view h2{margin:0 0 14px;line-height:1.3}
+#view h3.sec{margin:22px 0 10px}
+#view .section-intro{margin:0 0 16px;gap:12px 16px}
+#view .toolbar{display:flex;align-items:center;gap:8px;margin:0 0 16px}
+#view .quick-actions{display:flex;align-items:center;gap:8px;margin:0 0 16px}
+#view .quick-actions>*{min-width:0}
+#view .stats,#view .sales-summary{
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));
+  gap:10px;
+  margin:0 0 16px;
+}
+#view .stat,#view .stat.glass{min-width:0;overflow-wrap:anywhere}
+#view .glass,#view .list,#view .panel,#view .j-panel{min-width:0}
+#view .list{padding:16px}
+#view .row{display:flex;align-items:center;gap:10px 12px;min-width:0;padding:12px 4px}
+#view .row>*{min-width:0}
+#view .grid2,#view .grid3,#view .form-grid,
+.modal .grid2,.modal .grid3,.modal .form-grid{
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:12px 16px;
+  min-width:0;
+}
+#view .grid2>*,#view .grid3>*,#view .form-grid>*,
+.modal .grid2>*,.modal .grid3>*,.modal .form-grid>*{min-width:0}
+#view label,.modal label{margin:0 0 5px;line-height:1.35}
+#view input:not([type=checkbox]):not([type=radio]),
+#view select,#view textarea,
+.modal input:not([type=checkbox]):not([type=radio]),
+.modal select,.modal textarea{width:100%;min-width:0;max-width:100%}
+#view textarea,.modal textarea{min-height:84px;resize:vertical}
+#view .kanban{
+  display:grid;
+  grid-auto-flow:column;
+  grid-auto-columns:minmax(205px,1fr);
+  grid-template-columns:none;
+  gap:12px;
+  width:100%;
+  min-width:0;
+  max-width:100%;
+  padding:2px 2px 14px;
+  overflow-x:auto;
+  overflow-y:visible;
+  align-items:stretch;
+  overscroll-behavior-x:contain;
+}
+#view .sales-kanban{grid-auto-columns:minmax(205px,1fr);grid-template-columns:none}
+#view .object-kanban{grid-auto-columns:minmax(205px,1fr);grid-template-columns:none}
+#view .col{min-width:0;width:100%;padding:12px}
+#view .card{min-width:0;width:100%;margin:0 0 8px;overflow-wrap:anywhere}
+#view .deal-layout{
+  display:grid;
+  grid-template-columns:minmax(0,1fr) minmax(300px,380px);
+  align-items:start;
+  gap:16px;
+  min-width:0;
+}
+#view .deal-left{min-width:0}
+#view .deal-chat{min-width:0;max-width:100%}
+#view .chats-layout{
+  display:grid;
+  grid-template-columns:minmax(260px,340px) minmax(0,1fr);
+  gap:14px;
+  min-width:0;
+}
+#view .chats-list,#view .chats-dialog{min-width:0;max-width:100%}
+#view .j-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;min-width:0}
+#view .j-panel{min-width:0;max-width:100%;padding:16px}
+#view .j-kpis{grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr));min-width:0}
+#view .j-kpi{min-width:0;overflow-wrap:anywhere}
+#view .j-kpi-v{overflow-wrap:anywhere}
+#view .supply-budget{grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));gap:10px}
+#view .supply-item-row{min-width:0}
+#view .supply-scroll,#view .table-scroll{width:100%;max-width:100%;overflow-x:auto}
+#view table{width:100%;max-width:100%}
+#view .table-scroll table,#view .supply-scroll table{min-width:620px}
+#view .deal-tabs{display:flex;gap:6px;margin:0 0 14px;padding:0 0 4px}
+#view .deal-tabs button{flex:0 0 auto;min-height:36px}
+.modal-back{align-items:flex-start;justify-content:center;padding:clamp(10px,2vw,24px)}
+.modal,.modal.glass{width:min(920px,100%);max-width:100%;min-width:0;padding:clamp(16px,2vw,24px);margin:0 auto}
+.modal.deal-modal{width:min(1180px,100%)}
+.modal>*{min-width:0;max-width:100%}
+.modal .err{overflow-wrap:anywhere}
+.viewer{max-width:100%;min-width:0}
+.viewer-head>*{min-width:0}
+.viewer-actions{flex-wrap:wrap;justify-content:flex-end}
+
+/* Tablet and compact laptop: move navigation to a bottom rail before content gets squeezed. */
+@media(max-width:1100px){
+  .wrap{padding:14px 16px 100px}
+  .tabs{
+    left:10px;right:10px;top:auto;bottom:10px;
+    width:auto;height:68px;min-height:68px;
+    display:flex;flex-direction:row;align-items:stretch;justify-content:flex-start;
+    gap:4px;padding:6px 8px;overflow-x:auto;overflow-y:hidden;
+  }
+  .tabs:before{display:none}
+  .tabs button{
+    flex:0 0 72px;width:72px;min-width:72px;height:54px;min-height:54px;
+    padding:4px 2px;display:flex;flex-direction:column;justify-content:center;
+    align-items:center;gap:3px;font-size:10px;white-space:nowrap;
+  }
+  .tabs button .ic{width:22px;height:22px;flex:0 0 22px}
+  .tabs button .nav-label{font-size:9px;line-height:1.1}
+  .tab-badge{top:0;right:calc(50% - 24px)}
+  header.top{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"brand profile" "actions actions";gap:10px 12px}
+  header.top .top-actions{justify-content:flex-end}
+  .wrap>.stats{grid-template-columns:repeat(3,minmax(0,1fr))}
+  #view .deal-layout{grid-template-columns:minmax(0,1fr)}
+  #view .deal-chat{position:relative;top:auto;height:min(65vh,620px);margin-top:14px}
+  #view .chats-layout{grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:760px){
+  :root{--content-pad:14px}
+  .wrap{padding:12px 14px 100px}
+  header.top{padding:10px 12px;gap:10px}
+  header.top .brand-copy h1{font-size:14px}
+  header.top .brand-copy .sub{font-size:10px}
+  header.top .user-chip{max-width:150px}
+  header.top .top-actions{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;width:100%}
+  header.top .top-actions .anim-toggle{justify-self:start}
+  header.top .top-actions #push-ui{width:100%;min-width:0}
+  header.top .top-actions #push-ui button{width:100%;min-width:0;white-space:normal}
+  header.top .top-actions .logout-btn{white-space:nowrap}
+  .wrap>.stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #view .stats,#view .sales-summary{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #view .grid2,#view .grid3,#view .form-grid,
+  .modal .grid2,.modal .grid3,.modal .form-grid{grid-template-columns:minmax(0,1fr);gap:10px}
+  #view .toolbar{align-items:stretch;gap:8px}
+  #view .toolbar>*{flex:1 1 180px}
+  #view .toolbar select,#view .toolbar input:not([type=checkbox]){width:100%;min-width:0}
+  #view .quick-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  #view .quick-actions button,#view .quick-actions a{width:100%;min-width:0}
+  #view .kanban{display:block;overflow:visible}
+  #view .col{display:none}
+  #view .col.mobile-active{display:block;min-height:180px;margin:0}
+  #view .stage-chips{display:flex;gap:6px;overflow-x:auto;flex-wrap:nowrap;padding:2px 0 12px}
+  #view .stage-chips button{flex:0 0 auto}
+  #view .j-grid{grid-template-columns:minmax(0,1fr)}
+  #view .j-panel{padding:14px}
+  #view .j-period{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;width:100%}
+  #view .j-period button{min-width:0;padding:6px 4px;font-size:11px}
+  #view .j-bar-row{flex-wrap:wrap;gap:6px 8px}
+  #view .j-bar-label,#view .j-bar,#view .j-bar-val{flex:1 1 100%;min-width:0;max-width:100%;overflow-wrap:anywhere}
+  #view .supply-item-row,#view .supply-item-row.offer{grid-template-columns:minmax(0,1fr) 72px 68px 36px}
+  #view .supply-item-row>*:nth-child(4),
+  #view .supply-item-row.offer>*:nth-child(5){grid-column:1/-1}
+  #view .row{align-items:flex-start;flex-wrap:wrap}
+  #view .row>*{max-width:100%}
+  .modal-back{padding:8px}
+  .modal,.modal.glass{padding:16px;border-radius:8px}
+  .viewer-back{padding:0}
+  .viewer{width:100%;height:100dvh;border-radius:0}
+  .viewer-head{flex-wrap:wrap;gap:8px;padding:10px}
+  .viewer-head-main{flex:1 1 100%}
+  .viewer-actions{width:100%;justify-content:flex-start}
+  .viewer-actions button{flex:0 0 auto}
+}
+@media(max-width:420px){
+  :root{--content-pad:10px}
+  .wrap{padding:10px 10px 98px}
+  header.top{grid-template-columns:minmax(0,1fr) auto;gap:8px;padding:9px}
+  header.top .logo-box{flex-basis:36px;width:36px;height:36px}
+  header.top .brand-lockup{gap:7px}
+  header.top .brand-copy h1{font-size:13px}
+  header.top .brand-copy .sub{display:none}
+  header.top .user-chip{max-width:112px;padding:3px;gap:5px}
+  header.top .user-chip .avatar{flex-basis:26px;width:26px;height:26px}
+  header.top .user-details b{max-width:64px;font-size:10px}
+  header.top .user-details small{font-size:9px}
+  header.top .top-actions{grid-template-columns:minmax(0,auto) minmax(0,1fr) auto;gap:5px}
+  header.top .top-actions .anim-toggle{gap:5px;padding:0 6px;font-size:10px}
+  header.top .top-actions .anim-track{flex-basis:26px;width:26px}
+  header.top .top-actions .anim-toggle input:checked+.anim-track:after{transform:translateX(9px)}
+  header.top .top-actions #push-ui button{font-size:10px;padding:5px 4px}
+  header.top .top-actions .logout-btn{padding:0 7px;font-size:10px}
+  .wrap>.stats,#view .stats,#view .sales-summary{grid-template-columns:minmax(0,1fr)}
+  #view .quick-actions{grid-template-columns:minmax(0,1fr)}
+  #view .j-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #view .j-kpi{padding:11px 9px}
+  #view .j-kpi-v{font-size:clamp(15px,4vw,19px)}
+  #view .section-intro{flex-direction:column;align-items:stretch}
+  #view .section-intro>button{width:100%}
+  #view .deal-tabs{overflow-x:auto;flex-wrap:nowrap}
+  #view .deal-tabs button{white-space:nowrap}
+  #view .client-row{gap:7px;padding:10px}
+}
