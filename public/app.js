@@ -388,6 +388,7 @@ const sel = (id, options, val) => `<select id="${id}">${options.map(([v,l]) =>
   `<option value="${esc(v)}" ${String(v)===String(val ?? '')?'selected':''}>${esc(l)}</option>`).join('')}</select>`;
 
 function dealForm(d = {}) {
+  const contractValue = d.contract_amount || (['contract','work','done'].includes(d.stage) ? d.amount : '');
   modal(`<h2>${d.id ? 'Объект' : 'Новый объект'}</h2><div class="grid2">
     ${field('Название объекта *', inp('f-title', d.title))}
     ${field('Клиент', sel('f-client', [['','— не выбран —'], ...S.clients.map(c => [c.id, c.name])], d.client_id))}
@@ -401,7 +402,7 @@ function dealForm(d = {}) {
     ${field('Дата следующего шага', inp('f-next-step-date', d.next_step_date, 'date'))}
     ${field('Предписание МЧС — срок', inp('f-presc', d.prescription_deadline, 'date'))}
     ${field('Предписание — комментарий', inp('f-presc-note', d.prescription_note))}
-    ${field('Сумма договора, ₽ (для ТО — в месяц)', inp('f-contract', d.contract_amount, 'number'))}
+    ${field('Сумма договора, ₽ (для ТО — в месяц)', inp('f-contract', contractValue, 'number'))}
     ${field('Дата заключения договора', inp('f-contract-date', d.contract_date, 'date'))}
     ${field('Дата окончания работ по договору', inp('f-contract-end', d.contract_end_date, 'date'))}
     ${field('Аванс, ₽', inp('f-advance', d.advance, 'number'))}
@@ -414,6 +415,10 @@ function dealForm(d = {}) {
     ${d.id ? '<button class="danger" id="f-del">Удалить объект</button>' : ''}
     <button id="f-cancel">Отмена</button></div>`);
   $('#f-cancel').onclick = closeModal;
+  $('#f-stage').onchange = () => {
+    if (!Number($('#f-contract').value) && ['contract','work','done'].includes($('#f-stage').value))
+      $('#f-contract').value = $('#f-amount').value || '';
+  };
   $('#f-save').onclick = async () => {
     if (!$('#f-service').value) {
       $('#f-err').textContent = 'Укажите услугу объекта — без неё объект не попадёт в фильтры и аналитику.';
