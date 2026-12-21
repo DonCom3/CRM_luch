@@ -429,6 +429,11 @@ function supplySignals(user) {
       }
     }
   }
+  for (const item of db.prepare("SELECT * FROM deal_cost_items WHERE category='cash_out' AND status='pending' AND deleted_at IS NULL ORDER BY created_at DESC").all()) {
+    const deal = byId.get(item.deal_id); if (!deal) continue;
+    signals.push({ tone:'gold', kind:'cash_out_pending', deal_id: deal.id,
+      text:`Кэш-аут ${item.planned_amount.toLocaleString('ru-RU')} ₽ ждёт согласования администратора: «${deal.title}»` });
+  }
   for (const deal of deals) {
     const budget = deal.budget_amount || deal.amount || 0;
     if (!budget) continue;
