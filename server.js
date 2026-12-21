@@ -253,27 +253,36 @@ function isStalled(d) {
   if (d.next_step_date < today()) return true;
   return (Date.now() - new Date(d.updated_at).getTime()) > 7*86400*1000;
 }
-function calculateDealProfit({ contractAmount, contractDate, stage, supplyCost, costItems }) {
+function calculateDealProfit({ contractAmount, contractDate, stage, supplyCost, budgetCost = supplyCost, costItems }) {
   const contractReady = Number(contractAmount) > 0 && !!contractDate && ['contract','work','done'].includes(stage);
   const approved = (costItems || []).filter(x => x.status === 'approved');
   const byCategory = category => approved.filter(x => x.category === category)
     .reduce((sum, x) => sum + Number(x.planned_amount || 0), 0);
   const equipment = Math.max(0, Number(supplyCost) || 0);
+  const budgetEquipment = Math.max(0, Number(budgetCost) || 0);
   const installation = byCategory('installation');
   const commissioning = byCategory('commissioning');
   const cashOut = byCategory('cash_out');
   const other = byCategory('other');
-  const totalExpenses = equipment + installation + commissioning + cashOut + other;
+  const otherExpenses = installation + commissioning + cashOut + other;
+  const plannedExpenses = budgetEquipment + otherExpenses;
+  const forecastExpenses = equipment + otherExpenses;
   const pendingCashOut = (costItems || []).filter(x => x.category === 'cash_out' && x.status === 'pending')
     .reduce((sum, x) => sum + Number(x.planned_amount || 0), 0);
   const contract = Number(contractAmount) || 0;
-  const profit = contractReady ? contract - totalExpenses : null;
+  const plannedProfit = contractReady ? contract - plannedExpenses : null;
+  const forecastProfit = contractReady ? contract - forecastExpenses : null;
   return { ready: contractReady, missing: contractReady ? [] : [
       ...(!(contract > 0) ? ['сумма договора'] : []), ...(!contractDate ? ['дата заключения договора'] : []),
       ...(!['contract','work','done'].includes(stage) ? ['стадия «Договор» или «Работы»'] : [])],
-    contract_amount: contract, equipment, installation, commissioning, cash_out: cashOut, other,
-    total_expenses: totalExpenses, planned_profit: profit,
-    margin_percent: contractReady && contract > 0 ? profit / contract * 100 : null,
+    contract_amount: contract, budget_equipment: budgetEquipment, equipment,
+    installation, commissioning, cash_out: cashOut, other,
+    planned_total_expenses: plannedExpenses, planned_profit: plannedProfit,
+    planned_margin_percent: contractReady && contract > 0 ? plannedProfit / contract * 100 : null,
+    forecast_total_expenses: forecastExpenses, forecast_profit: forecastProfit,
+    forecast_margin_percent: contractReady && contract > 0 ? forecastProfit / contract * 100 : null,
+    /* Backward-compatible aliases: total_expenses/margin_percent describe the live forecast. */
+    total_expenses: forecastExpenses, margin_percent: contractReady && contract > 0 ? forecastProfit / contract * 100 : null,
     pending_cash_out: pendingCashOut };
 }
 /* Снабжение для плановой прибыли:
@@ -398,9 +407,12 @@ function dealFinancials(deal) {
       return { ...request, items, selected_offer };
     });
   const supply = calculateSupplyCost({ budgetItems, requests });
+  const budgetTotal = budgetItems.reduce((sum, item) =>
+    sum + Math.max(0, Number(item.qty) || 0) * Math.max(0, Number(item.limit_price) || 0), 0);
   const items = db.prepare('SELECT * FROM deal_cost_items WHERE deal_id=? AND deleted_at IS NULL ORDER BY id').all(deal.id);
   return { ...calculateDealProfit({ contractAmount, contractDate: deal.contract_date, stage: deal.stage,
-      supplyCost: supply.total, costItems: items }), equipment_breakdown: supply, cost_items: items };
+      budgetCost: budgetTotal, supplyCost: supply.total, costItems: items }),
+    equipment_breakdown: supply, cost_items: items };
 }
 function dealRow(d) {
   const docs = {};
