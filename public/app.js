@@ -1358,6 +1358,7 @@ function viewTasks() {
 let analyticsPeriod = 'all';
 async function viewAnalytics() {
   const a = await api('/api/analytics');
+  if (tab !== 'analytics') return;
   const now = new Date();
   const currentDateKey = localDateKey(now);
   const [currentYear, currentMonth] = currentDateKey.split('-').map(Number);
