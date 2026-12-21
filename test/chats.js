@@ -130,7 +130,7 @@ async function login(who, loginName, initialPw) {
     assert(!css.includes('.chats-layout.chat-open') && app.includes('function navIcon(key)') &&
       app.includes('<svg viewBox="0 0 24 24"'),
       'навигация использует единые SVG-иконки, устаревшие CSS-селекторы чата отсутствуют');
-    assert(css.includes('grid-template-columns:repeat(2,minmax(0,1fr))') &&
+    assert(css.includes('grid-template-columns:minmax(0,1fr)') &&
       css.includes('font-size:16px'),
       'мобильные формы используют адаптивные колонки и корректный размер полей ввода');
 
