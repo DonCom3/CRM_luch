@@ -1396,7 +1396,11 @@ async function viewAnalytics() {
   const debtSum = deals.reduce((s, d) => s + (d.debt || 0), 0);
   const receivable = deals.reduce((s, d) => s + Math.max(0, (d.unpaid || 0) - (d.debt || 0)), 0);
   const stalled = deals.filter(d => d.stalled);
-  const tasksToday = S.tasks.filter(t => !t.done && t.due_date && t.due_date <= currentDateKey).length;
+  const tasksToday = S.tasks.filter(t => !t.done && t.due_date && t.due_date <= currentDateKey &&
+    (t.deal_id ? periodDealIds.has(t.deal_id) : inPeriod(t))).length;
+  const conversionBase = deals.filter(d => d.stage !== 'refusal');
+  const conversion = conversionBase.length
+    ? Math.round(conversionBase.filter(d => d.stage === 'done').length / conversionBase.length * 100) : 0;
   const periodDeadlines = (a.deadlines || []).filter(d => periodDealIds.has(d.id));
   const periodToPending = (a.to_pending || []).filter(d => periodDealIds.has(d.id));
   const periodDebts = (a.debts || []).filter(d => periodDealIds.has(d.id));
@@ -1493,7 +1497,7 @@ async function viewAnalytics() {
     <div class="j-kpis">
       ${[['active', active.length, '', 'объектов в работе'], ['funnel', funnelSum, 'money', 'сумма воронки'],
          ['debt', debtSum, 'money', 'долги по договорам'], ['receivable', receivable, 'money', 'к получению по договорам'],
-         ['stalled', stalled.length, '', 'зависших объектов'], ['tasks', tasksToday, '', 'задач на сегодня']]
+         ['stalled', stalled.length, '', 'зависших объектов'], ['conversion', conversion + '%', '', 'конверсия в сдачу МЧС'], ['tasks', tasksToday, '', 'задач на сегодня']]
         .map(([k, v, fmt, l]) => `<div class="j-kpi glass"><div class="j-num j-kpi-v" data-anim-key="j-${k}" data-anim-num="${v}" ${fmt ? `data-anim-fmt="${fmt}"` : ''}>${fmt === 'money' ? money(v) : v}</div><div class="muted">${l}</div></div>`).join('')}
     </div>
     <div class="j-grid">
