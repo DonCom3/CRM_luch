@@ -1146,7 +1146,9 @@ async function api(req, res, url) {
     if (!(user.role === 'admin' || deal.created_by === user.login))
       return send(res, 403, { error: 'Бюджет и смету может изменять только администратор или создатель сделки' });
     const b = await readBody(req);
-    const v = cleanSupplyItems(b.items);
+    /* Пустой список допустим только при явной полной замене: это позволяет очистить смету. */
+    const v = b.replace === true && Array.isArray(b.items) && b.items.length === 0
+      ? { items: [] } : cleanSupplyItems(b.items);
     if (v.error) return send(res, 400, { error: v.error });
     if (b.replace) db.prepare('UPDATE deal_budget_items SET deleted_at=? WHERE deal_id=? AND deleted_at IS NULL').run(now(), deal.id);
     const ins = db.prepare(`INSERT INTO deal_budget_items(deal_id,name,qty,unit,limit_price,created_by,created_at,updated_at)
