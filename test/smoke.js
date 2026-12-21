@@ -129,6 +129,9 @@ function assert(cond, msg) { if (!cond) throw new Error('FAIL: ' + msg); console
     r = await req('/api/state');
     assert(!r.data.deals.some(d => d.id === dealId) && !r.data.clients.some(c => c.id === clientId)
       && !r.data.files.some(f => f.id === fileId), 'state manager не раскрывает чужие сделки, клиентов и файлы');
+    r = await req('/api/analytics');
+    assert(r.status === 200 && r.data.debts.every(d => d.id !== dealId)
+      && r.data.deadlines.every(d => d.id !== dealId), 'аналитика manager не раскрывает чужие суммы и сроки');
     r = await req('/api/deals/' + dealId);
     assert(r.status === 403, 'manager не читает карточку чужой сделки');
     r = await req('/api/deals/' + dealId, { method: 'PUT', body: { title: 'Несанкционированное изменение' } });
