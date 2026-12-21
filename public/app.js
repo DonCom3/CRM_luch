@@ -31,26 +31,32 @@ let animMode = (() => {
   /* системное «уменьшить движение» уважаем, пока пользователь явно не выбрал другое */
   return window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'off' : 'calm';
 })();
+function animModeLabel(mode = animMode) {
+  return ({ fast: '⚡ Быстро', calm: '🌿 Спокойно', off: '⏸ Выкл' })[mode] || 'Анимации';
+}
 function applyAnimMode(mode, save = true) {
   animMode = mode;
   document.documentElement.dataset.anim = mode;
   if (save) { try { localStorage.setItem(ANIM_KEY, mode); } catch {} }
-  document.querySelectorAll('[data-anim-mode]').forEach(b =>
-    b.classList.toggle('active', b.dataset.animMode === mode));
+  const button = document.querySelector('[data-anim-cycle]');
+  if (button) {
+    button.textContent = animModeLabel();
+    button.title = 'Скорость анимаций: ' + animModeLabel() + '. Нажмите, чтобы изменить.';
+    button.setAttribute('aria-label', button.title);
+  }
 }
 applyAnimMode(animMode, false);
 const animDur = () => animMode === 'fast' ? 210 : animMode === 'calm' ? 400 : 0;
 function animSwitchHtml() {
-  const btn = (mode, icon, label, title) =>
-    `<button data-anim-mode="${mode}" class="${animMode === mode ? 'active' : ''}" title="${title}" aria-label="${title}">${icon}<span class="anim-label"> ${label}</span></button>`;
-  return `<span class="anim-switch" role="group" aria-label="Скорость анимаций">${
-    btn('fast', '⚡', 'Быстро', 'Анимации: быстро') +
-    btn('calm', '🌿', 'Спокойно', 'Анимации: спокойно') +
-    btn('off', '⏸', 'Выкл', 'Анимации выключены')}</span>`;
+  return `<span class="anim-switch"><button type="button" data-anim-cycle>${animModeLabel()}</button></span>`;
 }
 function bindAnimSwitch() {
-  document.querySelectorAll('[data-anim-mode]').forEach(b =>
-    b.onclick = () => applyAnimMode(b.dataset.animMode));
+  const button = document.querySelector('[data-anim-cycle]');
+  if (!button) return;
+  button.onclick = () => {
+    const modes = ['fast', 'calm', 'off'];
+    applyAnimMode(modes[(modes.indexOf(animMode) + 1) % modes.length]);
+  };
 }
 /* Докрутка изменившихся цифр KPI: только при реальном изменении значения,
    не при каждой перерисовке. Элементы помечены data-anim-key/-num/-fmt. */
