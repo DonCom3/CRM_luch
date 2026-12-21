@@ -1385,7 +1385,7 @@ async function viewSupply(force = false) {
       ${r.limit_total ? '· лимит сметы ' + money(r.limit_total) : ''}
       ${r.selected_total != null ? '· выбранный счёт ' + money(r.selected_total) : ''}
       ${r.payment_date ? '· оплата до ' + r.payment_date : ''}${r.delivery_date ? '· доставка ' + r.delivery_date : ''}</span></span>
-      ${supplyBadge(r.status)}</div>`).join('') || '<div class="muted">Заявок нет. Снабжение ведётся только по объектам с услугой «Монтаж». Откройте такой объект и создайте заявку во вкладке «Снабжение».</div>'}
+      ${supplyBadge(r.status)}</div>`).join('') || '<div class="muted">Заявок нет. Откройте объект и создайте заявку во вкладке «Снабжение».</div>'}
     ${calendar.length ? `<h3 class="sec">Календарь оплат и доставок</h3>${calendar.map(c =>
       `<div class="row" data-supply-deal="${c.deal_id}" style="cursor:pointer"><span style="flex:1">${esc(c.text)}</span><b>${c.date}</b></div>`).join('')}` : ''}
     <h3 class="sec">Поставщики</h3>
