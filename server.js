@@ -287,6 +287,17 @@ function calculateSupplyCost({ budgetItems = [], requests = [] } = {}) {
     'invoice_pending','to_pay','paid','delivery','received']);
   const selectedStatuses = new Set(['invoice_pending','to_pay','paid','delivery','received']);
   const budgetById = new Map(budgetItems.map(x => [Number(x.id), x]));
+  const normalize = value => String(value || '').toLocaleLowerCase('ru-RU')
+    .replace(/ё/g, 'е').replace(/[^a-zа-я0-9]+/gi, ' ').trim().replace(/[ ]+/g, ' ');
+  const itemKey = item => { const name = normalize(item.name); return name ? name + '|' + normalize(item.unit || 'шт') : ''; };
+  const budgetByKey = new Map();
+  for (const budget of budgetItems) {
+    const key = itemKey(budget);
+    if (!key) continue;
+    if (!budgetByKey.has(key)) budgetByKey.set(key, []);
+    budgetByKey.get(key).push(budget);
+  }
+
   const referencedBudgetIds = new Set();
   let selectedOffers = 0, requestEstimates = 0, unrequestedBudget = 0;
 
@@ -297,31 +308,59 @@ function calculateSupplyCost({ budgetItems = [], requests = [] } = {}) {
       && Number(request.selected_offer.id) === Number(request.selected_offer_id)
       ? request.selected_offer : null;
 
+    /* Старые заявки могли потерять budget_item_id. Восстанавливаем связь
+       только по точному нормализованному названию и единице измерения. */
+    const requestBudgetLinks = new Map();
     for (const item of items) {
-      if (item.budget_item_id) referencedBudgetIds.add(Number(item.budget_item_id));
+      let budgetItem = budgetById.get(Number(item.budget_item_id));
+      if (!budgetItem) {
+        const candidates = budgetByKey.get(itemKey(item)) || [];
+        budgetItem = candidates.find(x => !referencedBudgetIds.has(Number(x.id)));
+      }
+      if (budgetItem) {
+        requestBudgetLinks.set(Number(item.id), budgetItem);
+        referencedBudgetIds.add(Number(budgetItem.id));
+      }
     }
 
     if (selected) {
       const offerItems = selected.items || [];
-      const hasRequestLinks = offerItems.some(x => Number(x.request_item_id) > 0);
       const matchedRequestItems = new Set();
+      const requestItemsByKey = new Map();
+      for (const item of items) {
+        const key = itemKey(item);
+        if (!requestItemsByKey.has(key)) requestItemsByKey.set(key, []);
+        requestItemsByKey.get(key).push(item);
+      }
       for (const offerItem of offerItems) {
         selectedOffers += Math.max(0, Number(offerItem.qty) || 0) * Math.max(0, Number(offerItem.price) || 0);
-        if (offerItem.request_item_id) matchedRequestItems.add(Number(offerItem.request_item_id));
+        let matchedId = Number(offerItem.request_item_id) || 0;
+        if (!matchedId) {
+          const candidates = requestItemsByKey.get(itemKey(offerItem)) || [];
+          const candidate = candidates.find(x => !matchedRequestItems.has(Number(x.id)));
+          if (candidate) matchedId = Number(candidate.id);
+        }
+        if (matchedId) matchedRequestItems.add(matchedId);
       }
       selectedOffers += Math.max(0, Number(selected.delivery_cost) || 0);
-      /* Старые предложения без request_item_id считаем полным комплектом заявки. */
-      if (!hasRequestLinks) for (const item of items) matchedRequestItems.add(Number(item.id));
+      /* Предложения старого формата без привязок и без точного совпадения
+         считаются комплектом заявки, как и раньше. */
+      const hasAnyRequestLinks = offerItems.some(x => Number(x.request_item_id) > 0);
+      const hasNameMatches = offerItems.some(x => [...requestItemsByKey.values()].flat()
+        .some(item => itemKey(item) === itemKey(x)));
+      if (!hasAnyRequestLinks && !hasNameMatches) {
+        for (const item of items) matchedRequestItems.add(Number(item.id));
+      }
       for (const item of items) {
         if (matchedRequestItems.has(Number(item.id))) continue;
-        const budgetItem = budgetById.get(Number(item.budget_item_id));
+        const budgetItem = requestBudgetLinks.get(Number(item.id));
         const unitPrice = Number(item.limit_price) > 0 ? Number(item.limit_price)
           : Number(budgetItem && budgetItem.limit_price) || 0;
         requestEstimates += Math.max(0, Number(item.qty) || 0) * Math.max(0, unitPrice);
       }
     } else {
       for (const item of items) {
-        const budgetItem = budgetById.get(Number(item.budget_item_id));
+        const budgetItem = requestBudgetLinks.get(Number(item.id));
         const unitPrice = Number(item.limit_price) > 0 ? Number(item.limit_price)
           : Number(budgetItem && budgetItem.limit_price) || 0;
         requestEstimates += Math.max(0, Number(item.qty) || 0) * Math.max(0, unitPrice);
@@ -340,7 +379,6 @@ function calculateSupplyCost({ budgetItems = [], requests = [] } = {}) {
     unrequested_budget: unrequestedBudget
   };
 }
-
 function dealFinancials(deal) {
   const contractAmount = (deal.contract_amount || 0) > 0 ? deal.contract_amount
     : (['contract','work','done'].includes(deal.stage) ? (deal.amount || 0) : 0);
