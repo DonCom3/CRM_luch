@@ -650,7 +650,7 @@ async function estimateRows(file) {
     return rows;
   }
   if (name.endsWith('.doc')) throw new Error('Старый формат .doc не поддерживается — сохраните как .docx или Excel');
-  await loadScript('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js');
+  await loadScript('https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js');
   const wb = XLSX.read(new Uint8Array(buf), { type: 'array' });
   const rows = [];
   for (const sheetName of wb.SheetNames)
@@ -1793,7 +1793,12 @@ function loadScript(src) {
   return new Promise((resolve, reject) => {
     if (document.querySelector(`script[src="${src}"]`)) return resolve();
     const s = document.createElement('script');
-    s.src = src; s.onload = resolve; s.onerror = reject;
+    s.src = src;
+    if (src === 'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js') {
+      s.integrity = 'sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT';
+      s.crossOrigin = 'anonymous';
+    }
+    s.onload = resolve; s.onerror = reject;
     document.head.appendChild(s);
   });
 }
@@ -2326,14 +2331,16 @@ async function openViewer(f) {
       body.innerHTML = `<div class="viewer-doc">${await docxPreviewHtml(await r.arrayBuffer())}</div>`;
       search.setDom();
     } else if (ext === 'xlsx' || ext === 'xls') {
-      await loadScript('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js');
+      await loadScript('https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js');
       const r = await fetch(viewUrl);
       if (!r.ok) throw new Error('нет доступа');
       const wb = XLSX.read(await r.arrayBuffer(), { type: 'array' });
-      body.innerHTML = wb.SheetNames.map(name =>
-        `<div class="viewer-sheet"><h4>${esc(name)}</h4><div class="viewer-sheet-scroll">${
-          XLSX.utils.sheet_to_html(wb.Sheets[name]).replace(/<script[\s\S]*?<\/script>/gi, '')
-            .replace(/\son\w+="[^"]*"/gi, '')}</div></div>`).join('');
+      body.innerHTML = wb.SheetNames.map(name => {
+        const rows = XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, defval: '' });
+        const table = `<table><tbody>${rows.map(row =>
+          `<tr>${row.map(cell => `<td>${esc(cell)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+        return `<div class="viewer-sheet"><h4>${esc(name)}</h4><div class="viewer-sheet-scroll">${table}</div></div>`;
+      }).join('');
       search.setDom();
     } else {
       fallback(`Предпросмотр для .${ext} недоступен в CRM — скачайте оригинал, он откроется в своей программе.`);
