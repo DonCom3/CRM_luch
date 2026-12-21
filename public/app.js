@@ -468,7 +468,13 @@ async function leadCard(id) {
       <div>Следующий шаг: ${l.next_step?esc(l.next_step):'<span class="overdue">не задан</span>'}${l.next_step_date?' · '+esc(l.next_step_date):''}</div>
       ${l.notes?'<div>Заметки: '+esc(l.notes)+'</div>':''}${l.lost_reason?'<div>Причина отказа: '+esc(l.lost_reason)+'</div>':''}</div>
     ${!l.converted_deal_id&&l.stage!=='lost'?`<div class="grid2" style="margin-top:12px">${field('Сумма подписанного договора, ₽',inp('lead-contract-amount',l.estimated_amount||'','number','min="0.01" step="0.01"'))}</div><div class="err" id="lead-convert-error"></div>`:''}
-    <h3 class="sec">История продажи</h3>${events.map(e=>`<div class="event"><span class="badge">${e.kind==='stage'?'Этап':'Комментарий'}</span> ${esc(e.text)}<div class="muted">${esc(e.created_by)} · ${new Date(e.created_at).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})}</div></div>`).join('')||'<div class="muted">История пока пуста</div>'}
+    <h3 class="sec">История контактов и этапов</h3>
+    <div class="row lead-activity-form">
+      <select id="lead-event-kind" aria-label="Тип активности"><option value="call">Звонок</option><option value="meeting">Встреча</option><option value="comment">Комментарий</option></select>
+      <input id="lead-event-text" placeholder="Результат контакта / договорённость…" maxlength="1000">
+      <button class="primary" id="lead-event-add">Зафиксировать</button>
+    </div><div class="err" id="lead-event-error"></div>
+    ${events.map(e=>`<div class="event"><span class="badge">${e.kind==='stage'?'Этап':(KIND_LABELS[e.kind]||'Комментарий')}</span> ${esc(e.text)}<div class="muted">${esc(e.created_by)} · ${new Date(e.created_at).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})}</div></div>`).join('')||'<div class="muted">История пока пуста</div>'}
     <div class="row" style="margin-top:14px;flex-wrap:wrap">
       ${!l.converted_deal_id&&l.stage!=='lost'?'<button class="primary" id="lead-convert">Заключить сделку → передать в объекты</button>':''}
       ${!l.converted_deal_id&&l.stage!=='lost'&&(me.role==='admin'||l.created_by===me.login)?'<button id="lead-edit">Изменить</button>':''}
@@ -476,6 +482,14 @@ async function leadCard(id) {
       ${!l.converted_deal_id&&(me.role==='admin'||l.created_by===me.login)?'<button class="danger" id="lead-delete">Удалить продажу</button>':''}
       <button id="lead-close">Закрыть</button></div>`);
   $('#lead-close').onclick=closeModal;
+  const addEvent=$('#lead-event-add');
+  if(addEvent)addEvent.onclick=async()=>{
+    const text=$('#lead-event-text').value.trim();
+    if(!text){$('#lead-event-error').textContent='Укажите результат контакта.';$('#lead-event-text').focus();return;}
+    addEvent.disabled=true;
+    try{await api('/api/leads/'+id+'/events',{method:'POST',body:{kind:$('#lead-event-kind').value,text}});await leadCard(id);}
+    catch(e){$('#lead-event-error').textContent=e.message;addEvent.disabled=false;}
+  };
   const edit=$('#lead-edit');if(edit)edit.onclick=()=>leadForm(l);
   const del=$('#lead-delete');if(del)del.onclick=async()=>{if(!confirm('Удалить эту продажу? Запись останется в журнале аудита.'))return;try{await api('/api/leads/'+id,{method:'DELETE'});closeModal();await load();}catch(e){alert(e.message);}};
   const convert=$('#lead-convert');if(convert)convert.onclick=async()=>{
