@@ -320,15 +320,7 @@ async function initPushUI() {
             }
           });
       }
-      box.innerHTML = `<button class="small" id="push-btn" title="Нажмите, чтобы отключить на этом устройстве">🔔 Уведомления включены</button>
-        <button class="small" id="push-test" title="Отправить тестовое уведомление себе">Тест</button>`;
-      $('#push-test').onclick = async () => {
-        try {
-          const r = await api('/api/push/test', { method: 'POST' });
-          alert(r.sent ? 'Тестовый пуш отправлен, должен прийти сейчас.'
-            : 'Пуш не отправился: подписок на сервере ' + r.subscriptions + ', ошибок ' + r.failed + '. Попробуйте отключить и включить уведомления заново.');
-        } catch (e) { alert(e.message); }
-      };
+      box.innerHTML = '<button class="small" id="push-btn" title="Нажмите, чтобы отключить на этом устройстве">🔔 Уведомления включены</button>';
       $('#push-btn').onclick = async () => {
         if (!confirm('Отключить пуш-уведомления на этом устройстве?')) return;
         try {
