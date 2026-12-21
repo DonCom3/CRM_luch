@@ -1030,8 +1030,8 @@ async function api(req, res, url) {
         source,next_step,next_step_date,contract_date,created_by,updated_by,created_at,updated_at)
         VALUES(?,?,'contract',?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
           lead.title,lead.client_id,lead.service,lead.address || '',lead.area ?? null,
-          contractAmount,contractAmount,lead.source || '',lead.next_step || 'Передать объект в исполнение',
-          lead.next_step_date || '',contractDate,user.login,user.login,stamp,stamp);
+          contractAmount,contractAmount,lead.source || '','Передать объект ответственному и запустить работы',
+          '',contractDate,user.login,user.login,stamp,stamp);
       const dealId = Number(result.lastInsertRowid);
       db.prepare('UPDATE leads SET stage=\'won\',converted_deal_id=?,updated_by=?,updated_at=? WHERE id=?')
         .run(dealId,user.login,stamp,id);
