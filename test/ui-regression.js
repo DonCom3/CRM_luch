@@ -99,6 +99,8 @@ assert.doesNotMatch(objectView, /data-stage-quick|data-drop-stage|draggable=/,
   'в объектной воронке нет двух параллельных способов менять стадию');
 assert.doesNotMatch(app, /id="d-service"|data-c-service|data-c-edit=|data-c-del=|id="new-deal"/,
   'удалены дублирующие быстрые кнопки изменения услуги, клиента и создания объекта');
+assert.ok(app.includes("!l.converted_deal_id&&l.stage==='negotiation'?\`<div class=\"grid2\""),
+  'сумма подписанного договора показывается только на этапе переговоров');
 assert.match(app, /id="lead-event-add"/, 'в истории продажи можно фиксировать звонки, встречи и комментарии');
 assert.match(app, /id="cc-new-sale"/, 'новая продажа создаётся из единой карточки клиента');
 assert.match(app, /id="cc-edit"/, 'редактирование клиента доступно в его карточке');
