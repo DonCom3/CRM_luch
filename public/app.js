@@ -177,6 +177,19 @@ function profileForm() {
     } catch (e) { $('#profile-err').textContent = e.message; }
   };
 }
+function navIcon(key) {
+  const paths = {
+    funnel: '<path d="M4 5h16l-6.5 7.5V19l-3 1v-7.5L4 5Z"/>',
+    chats: '<path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H5l-1 2v-6a7.5 7.5 0 1 1 16-3.5Z"/><path d="M8 10h8M8 14h5"/>',
+    clients: '<path d="M16 20v-1.5a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4V20"/><circle cx="9.5" cy="7" r="3.5"/><path d="M17 11a3.5 3.5 0 1 0-1-6.8M17 14.5a4 4 0 0 1 4 4V20"/>',
+    supply: '<path d="m3 7 9-4 9 4-9 4-9-4Z"/><path d="M3 7v10l9 4 9-4V7M12 11v10"/>',
+    tasks: '<rect x="4" y="4" width="16" height="17" rx="2"/><path d="m8 10 2 2 5-5M8 16h8"/>',
+    analytics: '<path d="M4 19V5M4 19h17"/><path d="m7 15 4-4 3 2 6-7"/>',
+    journal: '<path d="M6 4h14v16H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z"/><path d="M8 8h8M8 12h8M8 16h5"/>',
+    users: '<circle cx="9" cy="8" r="3"/><path d="M3 20v-1.5A4.5 4.5 0 0 1 7.5 14h3a4.5 4.5 0 0 1 4.5 4.5V20M16 5.5a3 3 0 0 1 0 5.8M18 14a4 4 0 0 1 3 3.9V20"/>'
+  };
+  return `<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[key] || paths.funnel}</svg>`;
+}
 function render() {
   const active = S.deals.filter(d => d.stage !== 'done' && d.stage !== 'refusal');
   const funnelSum = active.reduce((s,d) => s + (d.amount||0), 0);
@@ -211,9 +224,9 @@ ${tab === 'funnel' ? `<div class="stats">
     ${(alerts.length || supplyAlerts.length) ? `<div class="list glass ${alertSig !== prevAlertSig ? 'signal-enter' : ''}" id="alert-banner" style="margin-bottom:12px;cursor:pointer;border-color:rgba(255,90,90,.7)">
       <b class="overdue">⚠ Требует внимания сегодня: ${alerts.length + supplyAlerts.length}</b>
       <span class="muted">— сроки договоров${toPending ? `, невыполненное ТО (${toPending})` : ''}${supplyAlerts.length ? `, снабжение: ${supplyAlerts.map(x => esc(x.text)).join('; ')}` : ''}. Нажмите, чтобы открыть аналитику.</span></div>` : ''}
-    <nav class="tabs">${[['funnel','Воронка','▦'],['chats','Чаты','💬'],['clients','Клиенты','👥'],['supply','Снабжение','🧰'],['tasks','Задачи','✓'],['analytics','Аналитика','◔'],['journal','Журнал','☰'],
-      ...(me.role === 'admin' ? [['users','Пользователи','⚙']] : [])]
-      .map(([k,l,ic]) => `<button data-tab="${k}" class="${tab===k?'active':''}"><span class="ic">${ic}</span>${l}${k==='chats' ? '<span class="tab-badge" id="chats-badge" hidden></span>' : ''}</button>`).join('')}</nav>
+    <nav class="tabs" aria-label="Основная навигация">${[['funnel','Воронка'],['chats','Чаты'],['clients','Клиенты'],['supply','Снабжение'],['tasks','Задачи'],['analytics','Аналитика'],['journal','Журнал'],
+      ...(me.role === 'admin' ? [['users','Пользователи']] : [])]
+      .map(([k,l]) => `<button type="button" data-tab="${k}" class="${tab===k?'active':''}" aria-label="${l}" title="${l}"><span class="ic">${navIcon(k)}</span><span class="nav-label">${l}</span>${k==='chats' ? '<span class="tab-badge" id="chats-badge" hidden></span>' : ''}</button>`).join('')}</nav>
     <div id="view"></div>
   </div>`;
   const openProfile = () => profileForm();
