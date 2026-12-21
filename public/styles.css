@@ -185,7 +185,7 @@ label{font-size:12px;color:var(--fg-muted);display:block;margin:10px 0 4px}
 /* ===== 10. Модалки ===== */
 .modal-back{position:fixed;inset:0;z-index:70;background:rgba(8,10,14,.72);
   display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:24px}
-.modal{width:min(780px,100%);padding:24px;
+.modal{position:relative;width:min(780px,100%);padding:24px;
   background:color-mix(in srgb,var(--bg-elev-2) 96%,transparent);
   border:1px solid var(--line-strong);border-radius:var(--r-lg);
   box-shadow:var(--shadow-2);
