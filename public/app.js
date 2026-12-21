@@ -362,6 +362,10 @@ function viewFunnel() {
         ${d.deadline_alert==='no_date' ? '<span class="badge gold">нет даты окончания договора</span>' : ''}
         ${d.to_pending ? `<span class="badge red">ТО за месяц не выполнено, до ${d.to_month_end}</span>` : ''}</div>
         <div class="m">${esc(d.address)}${d.area ? ' · ' + d.area + ' м²' : ''}</div>
+        ${(me.role === 'admin' || d.created_by === me.login) ? `<div class="m stage-quick"><span class="muted">Стадия:</span>
+          <select data-stage-quick="${d.id}" aria-label="Быстро изменить стадию" onclick="event.stopPropagation()">
+            ${S.meta.stages.map(st => `<option value="${st}" ${st===d.stage?'selected':''}>${STAGE_LABELS[st]}</option>`).join('')}
+          </select></div>` : ''}
         <div class="m"><b>${money(d.amount)}</b>${d.debt > 0 ? ` · долг <span class="overdue">${money(d.debt)}</span>` : ''}</div>
         <div class="m">${d.next_step ? '➜ ' + esc(d.next_step) + (d.next_step_date ? ' · ' + d.next_step_date : '') : '<span class="overdue">нет следующего шага</span>'}</div>
         ${d.prescription_deadline ? `<div class="m">Предписание МЧС до ${d.prescription_deadline}</div>` : ''}
@@ -371,6 +375,20 @@ function viewFunnel() {
   $('#new-deal').onclick = () => dealForm();
   $('#f-service').onchange = e => { filterService = e.target.value; viewFunnel(); };
   $('#f-stalled').onchange = e => { onlyStalled = e.target.checked; viewFunnel(); };
+  document.querySelectorAll('[data-stage-quick]').forEach(sel => {
+    sel.onclick = e => e.stopPropagation();
+    sel.onchange = async e => {
+      e.stopPropagation();
+      const id = Number(sel.dataset.stageQuick), deal = S.deals.find(x => x.id === id);
+      if (!deal) return;
+      const nextStage = sel.value;
+      if (nextStage === 'refusal') { dealForm({ ...deal, stage: nextStage }); return; }
+      try {
+        await api('/api/deals/' + id, { method: 'PUT', body: { stage: nextStage } });
+        await load();
+      } catch (err) { alert(err.message); render(); }
+    };
+  });
   document.querySelectorAll('[data-deal]').forEach(c => c.onclick = () => dealCard(Number(c.dataset.deal)));
   if (glowDealId) { const g = glowDealId; setTimeout(() => { if (glowDealId === g) glowDealId = null; }, 900); }
 }
