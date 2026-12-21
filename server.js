@@ -1602,7 +1602,8 @@ async function api(req, res, url) {
     const status = b.action === 'approve' ? 'approved' : 'rejected';
     db.prepare('UPDATE deal_cost_items SET status=?,approved_by=?,approved_at=?,updated_at=? WHERE id=?')
       .run(status, user.login, status === 'approved' ? now() : null, now(), item.id);
-    const deal = db.prepare('SELECT * FROM deals WHERE id=?').get(item.deal_id);
+    const deal = db.prepare('SELECT * FROM deals WHERE id=? AND deleted_at IS NULL').get(item.deal_id);
+    if (!deal) return send(res, 404, { error: 'Объект не найден' });
     audit(user.login, 'update', 'deal_cost_item', item.id,
       `Кэш-аут «${item.name}» по объекту «${deal.title}»: ${status === 'approved' ? 'согласован' : 'отклонён'}`);
     db.prepare('INSERT INTO deal_events(deal_id,kind,text,created_by,created_at) VALUES(?,?,?,?,?)')
