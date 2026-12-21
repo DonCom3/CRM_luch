@@ -128,7 +128,15 @@ db.exec("UPDATE deals SET service='Монтаж' WHERE service='Монтаж и 
 const SOURCES = ['Сайт','Звонок','Рекомендация','Другое'];
 const DOCS = ['plan','photo','proposal','contract','acts'];
 const now = () => new Date().toISOString();
-const today = () => new Date().toISOString().slice(0,10);
+/* CRM ведёт договорные сроки по московскому календарю, независимо от UTC сервера. */
+const today = () => {
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Moscow',
+    year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
+  const v = Object.fromEntries(parts.map(x => [x.type, x.value]));
+  return `${v.year}-${v.month}-${v.day}`;
+};
+const addDateDays = (dateKey, days) =>
+  new Date(Date.parse(`${dateKey}T00:00:00.000Z`) + days * 864e5).toISOString().slice(0,10);
 
 /* ---------- пароли и пользователи ---------- */
 function hashPassword(password, salt) {
@@ -244,12 +252,15 @@ function dealRow(d) {
   const concluded = (d.contract_amount || 0) > 0 && ['contract','work','done'].includes(d.stage);
   const unpaid = concluded ? Math.max(0, d.contract_amount - (d.paid || 0)) : 0;
   const curMonth = today().slice(0,7);
-  const prevMonth = new Date(new Date().getFullYear(), new Date().getMonth()-1, 1).toISOString().slice(0,7);
-  const monthEnd = new Date(new Date().getFullYear(), new Date().getMonth()+1, 0).toISOString().slice(0,10);
+  const [calendarYear, calendarMonth] = curMonth.split('-').map(Number);
+  const prevMonth = new Date(Date.UTC(calendarYear, calendarMonth-2, 1)).toISOString().slice(0,7);
+  const monthEnd = new Date(Date.UTC(calendarYear, calendarMonth, 0)).toISOString().slice(0,10);
   let debt = 0;
   if (concluded && !isTO && unpaid > 0 && (d.stage === 'done' || (d.contract_end_date && d.contract_end_date < today()))) debt = unpaid;
   if (concluded && isTO && unpaid > 0 && d.to_done_month && d.to_done_month <= prevMonth) debt = unpaid;
-  const daysLeft = d.contract_end_date ? Math.round((new Date(d.contract_end_date) - new Date(today())) / 864e5) : null;
+  const daysLeft = d.contract_end_date
+    ? Math.round((Date.parse(`${d.contract_end_date}T00:00:00.000Z`) - Date.parse(`${today()}T00:00:00.000Z`)) / 864e5)
+    : null;
   const deadline_alert = (!isTO && concluded && d.stage !== 'done')
     ? (daysLeft === null ? 'no_date' : daysLeft < 0 ? 'overdue' : daysLeft <= 14 ? 'soon' : '') : '';
   const to_pending = isTO && concluded && d.stage !== 'done' && d.to_done_month !== curMonth;
@@ -326,7 +337,7 @@ function supplySignals(user) {
   const deals = db.prepare('SELECT * FROM deals WHERE deleted_at IS NULL').all()
     .filter(d => canAccessDeal(user, d));
   const byId = new Map(deals.map(d => [d.id, d]));
-  const tomorrow = new Date(Date.now() + 864e5).toISOString().slice(0,10);
+  const tomorrow = addDateDays(today(), 1);
   const signals = [];
   let spent = 0, savings = 0;
   const byStatus = {};
@@ -603,6 +614,8 @@ async function api(req, res, url) {
     const v = validateDeal(b, { stage: 'new' });
     if (v.error) return send(res, 400, { error: v.error });
     const d = v.deal;
+    if (['contract','work','done'].includes(d.stage) && !(d.contract_amount > 0) && d.amount > 0)
+      d.contract_amount = d.amount;
     if (d.client_id) {
       const client = db.prepare('SELECT * FROM clients WHERE id=? AND deleted_at IS NULL').get(d.client_id);
       if (!client) return send(res, 400, { error: 'Клиент не найден' });
@@ -648,6 +661,8 @@ async function api(req, res, url) {
     const v = validateDeal(b, cur);
     if (v.error) return send(res, 400, { error: v.error });
     const d = v.deal;
+    if (['contract','work','done'].includes(d.stage) && !(d.contract_amount > 0) && d.amount > 0)
+      d.contract_amount = d.amount;
     if (d.client_id && d.client_id !== cur.client_id) {
       const client = db.prepare('SELECT * FROM clients WHERE id=? AND deleted_at IS NULL').get(d.client_id);
       if (!client) return send(res, 400, { error: 'Клиент не найден' });
