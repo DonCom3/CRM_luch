@@ -60,4 +60,18 @@ frames.shift()(1000);
 assert.equal(element.textContent, '20', 'выключение останавливает уже запущенную анимацию и показывает итоговое значение');
 assert.equal(element.classes.has('num-changed'), false);
 
+const reducedInput = { checked:false, attrs:{}, setAttribute(k,v){this.attrs[k]=v;} };
+const reducedRoot = { dataset:{} };
+const reduced = {
+  document:{documentElement:reducedRoot,querySelector:()=>reducedInput},
+  localStorage:{getItem:()=>null,setItem:()=>{}},
+  window:{matchMedia:()=>({matches:true})},
+  money:value=>String(Math.round(value)),
+  performance:{now:()=>0},requestAnimationFrame:()=>1,setTimeout:()=>1
+};
+vm.runInNewContext(source+'\\nglobalThis.bindSwitch=bindAnimSwitch;',reduced);
+assert.equal(reducedRoot.dataset.anim,'off','системная настройка reduced motion задаёт безопасный режим по умолчанию');
+reduced.bindSwitch();reducedInput.checked=true;reducedInput.onchange();
+assert.equal(reducedRoot.dataset.anim,'on','пользователь может явно включить анимацию поверх системной настройки');
+
 console.log('ANIMATION TOGGLE REGRESSION TEST PASSED');
