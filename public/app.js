@@ -1773,13 +1773,17 @@ function appendChatMessages(messages, deal) {
   if (chatState.lastId === 0) box.innerHTML = '';
   let prevDate = chatState.lastDate || '';
   let html = '';
-  /* анимируем только сообщения, пришедшие после первой загрузки истории */
+  chatState.seenIds ||= new Set();
+  /* Защита от параллельных poll/send, вернувших одно и то же сообщение. */
   const isNewBatch = !!chatState.loaded;
   for (const msg of messages) {
+    if (chatState.seenIds.has(msg.id)) continue;
+    chatState.seenIds.add(msg.id);
     const r = chatMessageHtml(msg, prevDate, isNewBatch);
     prevDate = r.dateKey; html += r.html;
     chatState.lastId = Math.max(chatState.lastId, msg.id);
   }
+  if (!html) return;
   chatState.lastDate = prevDate;
   box.insertAdjacentHTML('beforeend', html);
   box.querySelectorAll('[data-chat-file]').forEach(el => {
@@ -1794,27 +1798,31 @@ function appendChatMessages(messages, deal) {
   });
 }
 async function pollChat(deal, first = false) {
-  if (!chatState || chatState.dealId !== deal.id) return;
+  if (!chatState || chatState.dealId !== deal.id || chatState.polling) return;
+  const activeChat = chatState;
   const box = $('#chat-messages');
   if (!box) return;
   const stick = first || chatNearBottom(box);
+  activeChat.polling = true;
   try {
-    const r = await api(`/api/deals/${deal.id}/messages?after=${chatState.lastId}`);
+    const r = await api(`/api/deals/${deal.id}/messages?after=${activeChat.lastId}`);
+    if (chatState !== activeChat) return;
     if (r.messages.length) {
       appendChatMessages(r.messages, deal);
       if (stick) scrollChatBottom();
-      await api(`/api/deals/${deal.id}/read`, { method: 'POST', body: { last_read_message_id: chatState.lastId } });
+      await api(`/api/deals/${deal.id}/read`, { method: 'POST', body: { last_read_message_id: activeChat.lastId } });
       const sd = S.deals.find(x => x.id === deal.id); if (sd) sd.unread = 0;
       updateChatsBadge();
       if (tab === 'chats') refreshChatsList();
     } else if (first) {
       box.innerHTML = '<div class="muted" style="padding:12px">Пока пусто. Напишите первое сообщение команде по этому объекту.</div>';
     }
-    if (first) chatState.loaded = true;
-    if (JSON.stringify(r.participants) !== JSON.stringify(chatState.participants)) {
-      chatState.participants = r.participants; renderParticipants(deal); renderAddParticipant(deal);
+    if (first) activeChat.loaded = true;
+    if (JSON.stringify(r.participants) !== JSON.stringify(activeChat.participants)) {
+      activeChat.participants = r.participants; renderParticipants(deal); renderAddParticipant(deal);
     }
   } catch (e) { /* опрос не должен мешать работе */ }
+  finally { if (chatState === activeChat) activeChat.polling = false; }
 }
 function initChat(dealId, deal, participants, canChat, canManage) {
   chatState = { dealId, lastId: 0, lastDate: '', participants, canManage };
