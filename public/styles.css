@@ -946,7 +946,7 @@ input[type="file"]::file-selector-button:hover{border-color:var(--accent);color:
   #view .j-col-bars i{width:clamp(7px,2.4vw,16px)}
 }
 @media(prefers-reduced-motion:reduce){
-  *,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;transition-duration:.01ms!important}
+  html:not([data-anim="on"]),html:not([data-anim="on"]) *,html:not([data-anim="on"]) *::before,html:not([data-anim="on"]) *::after{scroll-behavior:auto!important;animation-duration:.01ms!important;transition-duration:.01ms!important}
 }
 
 
