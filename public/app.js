@@ -173,7 +173,15 @@ ${tab === 'funnel' ? `<div class="stats">
       .map(([k,l,ic]) => `<button data-tab="${k}" class="${tab===k?'active':''}"><span class="ic">${ic}</span>${l}${k==='chats' ? '<span class="tab-badge" id="chats-badge" hidden></span>' : ''}</button>`).join('')}</nav>
     <div id="view"></div>
   </div>`;
-  $('#logout').onclick = async () => { await api('/api/logout', { method:'POST' }); me = null; renderAuth(); };
+  $('#logout').onclick = async () => {
+    try { await api('/api/logout', { method:'POST' }); }
+    finally {
+      stopChatPolling();
+      if (chatsTimer) { clearInterval(chatsTimer); chatsTimer = null; }
+      if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null; }
+      me = null; renderAuth();
+    }
+  };
   const banner = $('#alert-banner');
   if (banner) banner.onclick = () => { tab = 'analytics'; render(); };
   document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => {
