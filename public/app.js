@@ -905,10 +905,15 @@ function offerForm(deal, data, req, draft = null) {
       price: Number(get('price')) || 0, request_item_id: get('match') ? Number(get('match')) : null };
   }).filter(x => x.name);
   renderEditor(items);
+  if (draft?.file) {
+    const transfer = new DataTransfer();
+    transfer.items.add(draft.file);
+    $('#of-file').files = transfer.files;
+  }
   $('#of-cancel').onclick = () => { dealTab = 'supply'; dealCard(deal.id); };
   $('#of-new-supplier').onclick = () => supplierForm({}, deal.id, {
     deal, req, draft: { supplier_id: $('#of-supplier').value, delivery: $('#of-delivery').value,
-      days: $('#of-days').value, terms: $('#of-terms').value, rows: readEditor() }
+      days: $('#of-days').value, terms: $('#of-terms').value, rows: readOfferRows(), file: $('#of-file').files[0] || null }
   });
   $('#of-import').onclick = async () => {
     const file = $('#of-file').files[0];
