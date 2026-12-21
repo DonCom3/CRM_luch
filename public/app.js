@@ -573,6 +573,19 @@ function dealForm(d = {}) {
   };
 }
 
+function bindDealTabNavigation(tabBar, dealLayout) {
+  if (!tabBar || !dealLayout) return;
+  tabBar.querySelectorAll('[data-dealtab]').forEach(b => b.onclick = () => {
+    dealTab = b.dataset.dealtab;
+    tabBar.querySelectorAll('[data-dealtab]').forEach(x => x.classList.toggle('active', x === b));
+    dealLayout.dataset.active = dealTab;
+    dealLayout.querySelectorAll('[data-pane]').forEach(pane => {
+      pane.hidden = pane.dataset.pane !== dealTab;
+    });
+    if (dealTab === 'chat') scrollChatBottom();
+  });
+}
+
 async function dealCard(id) {
   const { deal: d, events, participants, can_chat, can_manage_participants } = await api('/api/deals/' + id);
   const NEXT_SVC = { 'Проектирование': ['Монтаж','монтаж','проектирования'], 'Монтаж': ['ТО','ТО','монтажа'] };
@@ -676,17 +689,8 @@ async function dealCard(id) {
     </div>`, 'deal-modal');
   $('#d-close').onclick = closeModal;
   const dealLayout = $('.deal-layout');
-  // Панель вкладок — сосед deal-layout, поэтому искать кнопки внутри dealLayout нельзя.
   const dealTabs = $('.deal-tabs');
-  dealTabs?.querySelectorAll('[data-dealtab]').forEach(b => b.onclick = () => {
-    dealTab = b.dataset.dealtab;
-    dealTabs.querySelectorAll('[data-dealtab]').forEach(x => x.classList.toggle('active', x === b));
-    dealLayout.dataset.active = dealTab;
-    dealLayout.querySelectorAll('[data-pane]').forEach(pane => {
-      pane.hidden = pane.dataset.pane !== dealTab;
-    });
-    if (dealTab === 'chat') scrollChatBottom();
-  });
+  bindDealTabNavigation(dealTabs, dealLayout);
   document.querySelectorAll('[data-file-view]').forEach(el => el.onclick = e => {
     e.preventDefault();
     const f = (S.files || []).find(x => x.id === Number(el.dataset.fileView));
