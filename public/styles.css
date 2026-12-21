@@ -1109,8 +1109,8 @@ html[data-anim="off"] .anim-track:after{transition:none!important}
 #view{min-width:0;width:100%;max-width:100%}
 #view>*{min-width:0;max-width:100%}
 #view .row>*{min-width:0;max-width:100%}
-#view .grid2{grid-template-columns:repeat(2,minmax(0,1fr))}
-#view .grid2>*{min-width:0}
+#view .grid2,.modal .grid2{grid-template-columns:repeat(2,minmax(0,1fr))}
+#view .grid2>*,.modal .grid2>*{min-width:0}
 .wrap>.stats,#view .sales-summary{grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr))}
 #view .toolbar{min-width:0;flex-wrap:wrap;align-items:center}
 #view .toolbar>*{min-width:0;max-width:100%}
@@ -1135,6 +1135,7 @@ html[data-anim="off"] .anim-track:after{transition:none!important}
   #view .chats-layout{grid-template-columns:minmax(0,1fr)}
 }
 @media(max-width:900px){
+  .wrap>.stats{grid-template-columns:repeat(2,minmax(0,1fr))}
   #view .kanban{display:block;overflow:visible}
   #view .col{display:none}
   #view .col.mobile-active{display:block;min-height:180px}
