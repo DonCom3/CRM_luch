@@ -1417,7 +1417,8 @@ async function api(req, res, url) {
 
   /* аналитика */
   if (p === '/api/analytics' && method === 'GET') {
-    const deals = db.prepare('SELECT * FROM deals WHERE deleted_at IS NULL').all().map(dealRow);
+    const deals = db.prepare('SELECT * FROM deals WHERE deleted_at IS NULL').all()
+      .filter(d => canAccessDeal(user, d)).map(dealRow);
     const countBy = (arr, f) => arr.reduce((acc, x) => { const k = f(x) || 'Не указан'; acc[k] = (acc[k]||0)+1; return acc; }, {});
     return send(res, 200, {
       sources: countBy(deals, d => d.source),
