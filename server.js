@@ -289,10 +289,11 @@ function calculateSupplyCost({ budgetItems = [], requests = [] } = {}) {
   const budgetById = new Map(budgetItems.map(x => [Number(x.id), x]));
   const normalize = value => String(value || '').toLocaleLowerCase('ru-RU')
     .replace(/ё/g, 'е').replace(/[^a-zа-я0-9]+/gi, ' ').trim().replace(/[ ]+/g, ' ');
-  const itemKey = item => normalize(item.name) + '|' + normalize(item.unit || 'шт');
+  const itemKey = item => { const name = normalize(item.name); return name ? name + '|' + normalize(item.unit || 'шт') : ''; };
   const budgetByKey = new Map();
   for (const budget of budgetItems) {
     const key = itemKey(budget);
+    if (!key) continue;
     if (!budgetByKey.has(key)) budgetByKey.set(key, []);
     budgetByKey.get(key).push(budget);
   }
