@@ -398,81 +398,116 @@ function startHeartbeat() {
   window.addEventListener('focus', heartbeat);
 }
 
-function viewFunnel() {
-  const deals = S.deals.filter(d => (!filterService || (filterService === '__none__' ? !d.service : d.service === filterService)) && (!onlyStalled || d.stalled));
+function viewSales() {
+  const stages = S.meta.sales_stages || Object.keys(SALES_STAGE_LABELS);
+  const leads = S.leads || [];
+  const active = leads.filter(l => !['won','lost'].includes(l.stage));
+  const potential = active.reduce((sum,l) => sum + Number(l.estimated_amount || 0), 0);
   $('#view').innerHTML = `
-    <div class="toolbar">
-      <button class="primary" id="new-deal">+ Новый объект</button>
-      <select id="f-service"><option value="">Все услуги</option>
-        ${S.meta.services.map(s => `<option ${s===filterService?'selected':''}>${esc(s)}</option>`).join('')}
-        <option value="__none__" ${filterService==='__none__'?'selected':''}>Без услуги</option></select>
-      <label style="margin:0"><input type="checkbox" id="f-stalled" style="width:auto" ${onlyStalled?'checked':''}> Только зависшие</label>
+    <div class="section-intro"><div><h2>Воронка продаж</h2><p>От первого контакта до подписанного договора. После заключения сделка передаётся в объекты.</p></div><button class="primary" id="new-lead">+ Новая продажа</button></div>
+    <div class="sales-summary">
+      <div class="stat glass"><div class="v">${active.length}</div><div class="l">активных продаж</div></div>
+      <div class="stat glass"><div class="v">${money(potential)}</div><div class="l">потенциал продаж</div></div>
+      <div class="stat glass"><div class="v">${leads.filter(l => l.stage === 'won').length}</div><div class="l">заключено сделок</div></div>
+      <div class="stat glass"><div class="v">${leads.filter(l => l.stage === 'lost').length}</div><div class="l">отказов</div></div>
     </div>
-    <div class="stage-chips">${S.meta.stages.map(stage =>
-      `<button data-mstage="${stage}" class="${mobileStage===stage?'active':''}">${STAGE_LABELS[stage]} ${deals.filter(d => d.stage === stage).length}</button>`).join('')}</div>
-    <div class="kanban">${S.meta.stages.map(stage => {
-      const col = deals.filter(d => d.stage === stage);
-      return `<div class="col glass ${mobileStage===stage?'mobile-active':''}" data-drop-stage="${stage}"><h3>${STAGE_LABELS[stage]} <span class="sum">${col.length} · ${money(col.reduce((s,d)=>s+(d.amount||0),0))}</span></h3>
-      ${col.map(d => `<div class="card glass ${d.stalled?'stalled':''} ${d.id === glowDealId ? 'card-glow' : ''}" data-deal="${d.id}" ${(me.role === 'admin' || d.created_by === me.login) ? 'draggable="true"' : ''}>
-        <div class="t">${esc(d.title)}${d.unread ? `<span class="unread-badge" title="Непрочитанные сообщения в чате объекта">${d.unread}</span>` : ''}</div>
-        <div class="m">${esc(clientName(d.client_id))}</div>
-        <div class="m">${d.service ? `<span class="badge">${esc(d.service)}</span>` : '<span class="badge red">услуга не указана</span>'}${d.stalled ? '<span class="badge red">завис</span>' : ''}
-        ${d.deadline_alert==='overdue' ? '<span class="badge red">срок договора истёк — нужно ДС</span>' : ''}
-        ${d.deadline_alert==='soon' ? `<span class="badge gold">до конца договора ${d.days_left} дн.</span>` : ''}
-        ${d.deadline_alert==='no_date' ? '<span class="badge gold">нет даты окончания договора</span>' : ''}
-        ${d.to_pending ? `<span class="badge red">ТО за месяц не выполнено, до ${d.to_month_end}</span>` : ''}</div>
-        <div class="m">${esc(d.address)}${d.area ? ' · ' + d.area + ' м²' : ''}</div>
-        ${(me.role === 'admin' || d.created_by === me.login) ? `<div class="m stage-quick"><span class="muted">Стадия:</span>
-          <select data-stage-quick="${d.id}" aria-label="Быстро изменить стадию">
-            ${S.meta.stages.map(st => `<option value="${st}" ${st===d.stage?'selected':''}>${STAGE_LABELS[st]}</option>`).join('')}
-          </select></div>` : ''}
-        <div class="m"><b>${money(d.amount)}</b>${d.debt > 0 ? ` · долг <span class="overdue">${money(d.debt)}</span>` : ''}</div>
-        <div class="m">${d.next_step ? '➜ ' + esc(d.next_step) + (d.next_step_date ? ' · ' + d.next_step_date : '') : '<span class="overdue">нет следующего шага</span>'}</div>
-        ${d.prescription_deadline ? `<div class="m">Предписание МЧС до ${d.prescription_deadline}</div>` : ''}
-      </div>`).join('') || '<div class="muted">Пусто</div>'}</div>`;
+    <div class="stage-chips">${stages.map(stage => `<button data-sales-stage="${stage}" class="${salesMobileStage===stage?'active':''}">${SALES_STAGE_LABELS[stage]} · ${leads.filter(l=>l.stage===stage).length}</button>`).join('')}</div>
+    <div class="kanban sales-kanban">${stages.map(stage => {
+      const col = leads.filter(l=>l.stage===stage);
+      return `<div class="col glass ${salesMobileStage===stage?'mobile-active':''}"><h3>${SALES_STAGE_LABELS[stage]} <span class="sum">${col.length} · ${money(col.reduce((sum,l)=>sum+(l.estimated_amount||0),0))}</span></h3>
+        ${col.map(l=>`<button type="button" class="card glass lead-card" data-lead="${l.id}">
+          <span class="t">${esc(l.title)}</span><span class="m">${esc(clientName(l.client_id))}</span>
+          <span class="m"><span class="badge">${esc(l.service)}</span> ${l.source?'· '+esc(l.source):''}</span>
+          <span class="m"><b>${money(l.estimated_amount)}</b> · ${esc(l.created_by)}</span>
+          ${l.next_step?`<span class="m">Следующий шаг: ${esc(l.next_step)}${l.next_step_date?' · '+esc(l.next_step_date):''}</span>`:'<span class="m overdue">Не задан следующий шаг</span>'}
+          ${l.converted_deal_id?`<span class="badge">Объект №${l.converted_deal_id}</span>`:''}
+        </button>`).join('') || '<div class="muted">Пока пусто</div>'}</div>`;
     }).join('')}</div>`;
-  document.querySelectorAll('[data-mstage]').forEach(b => b.onclick = () => { mobileStage = b.dataset.mstage; viewFunnel(); });
-  $('#new-deal').onclick = () => dealForm();
-  $('#f-service').onchange = e => { filterService = e.target.value; viewFunnel(); };
-  $('#f-stalled').onchange = e => { onlyStalled = e.target.checked; viewFunnel(); };
-  document.querySelectorAll('[data-deal][draggable="true"]').forEach(card => {
-    card.ondragstart = e => {
-      e.dataTransfer.setData('text/plain', card.dataset.deal);
-      e.dataTransfer.effectAllowed = 'move';
-      card.classList.add('dragging');
-    };
-    card.ondragend = () => card.classList.remove('dragging');
-  });
-  document.querySelectorAll('[data-drop-stage]').forEach(col => {
-    col.ondragover = e => { e.preventDefault(); col.classList.add('drop-target'); };
-    col.ondragleave = e => { if (!col.contains(e.relatedTarget)) col.classList.remove('drop-target'); };
-    col.ondrop = async e => {
-      e.preventDefault(); col.classList.remove('drop-target');
-      const id = Number(e.dataTransfer.getData('text/plain'));
-      const deal = S.deals.find(x => x.id === id), nextStage = col.dataset.dropStage;
-      if (!deal || !nextStage || deal.stage === nextStage ||
-          !(me.role === 'admin' || deal.created_by === me.login)) return;
-      if (nextStage === 'refusal') { dealForm({ ...deal, stage: nextStage }); return; }
-      try { await api('/api/deals/' + id, { method: 'PUT', body: { stage: nextStage } }); await load(); }
-      catch (err) { alert(err.message); render(); }
-    };
-  });
-  document.querySelectorAll('[data-stage-quick]').forEach(sel => {
-    sel.onclick = e => e.stopPropagation();
-    sel.onchange = async e => {
-      e.stopPropagation();
-      const id = Number(sel.dataset.stageQuick), deal = S.deals.find(x => x.id === id);
-      if (!deal) return;
-      const nextStage = sel.value;
-      if (nextStage === 'refusal') { dealForm({ ...deal, stage: nextStage }); return; }
-      try {
-        await api('/api/deals/' + id, { method: 'PUT', body: { stage: nextStage } });
-        await load();
-      } catch (err) { alert(err.message); render(); }
-    };
-  });
-  document.querySelectorAll('[data-deal]').forEach(c => c.onclick = () => dealCard(Number(c.dataset.deal)));
-  if (glowDealId) { const g = glowDealId; setTimeout(() => { if (glowDealId === g) glowDealId = null; }, 900); }
+  $('#new-lead').onclick = () => leadForm();
+  document.querySelectorAll('[data-sales-stage]').forEach(b=>b.onclick=()=>{salesMobileStage=b.dataset.salesStage;viewSales();});
+  document.querySelectorAll('[data-lead]').forEach(b=>b.onclick=()=>leadCard(Number(b.dataset.lead)));
+}
+
+function leadForm(lead = {}) {
+  const stages = (S.meta.sales_stages || Object.keys(SALES_STAGE_LABELS)).filter(s=>s!=='won');
+  modal(`<h2>${lead.id?'Продажа':'Новая продажа'}</h2>
+    <p class="muted">Продажа привязана к существующей карточке клиента. После подписания договора она станет объектом в следующей воронке.</p>
+    <div class="grid2">
+      ${field('Клиент *',sel('lead-client',[['','— выберите клиента —'],...S.clients.map(c=>[c.id,c.name])],lead.client_id))}
+      ${field('Предмет продажи / объект *',inp('lead-title',lead.title))}
+      ${field('Услуга *',sel('lead-service',[['','— выберите услугу —'],...S.meta.services.map(s=>[s,s])],lead.service))}
+      ${field('Этап продажи',sel('lead-stage',stages.map(s=>[s,SALES_STAGE_LABELS[s]]),lead.stage||'first_contact'))}
+      ${field('Источник обращения',sel('lead-source',[['','— не указан —'],...S.meta.sources.map(s=>[s,s])],lead.source))}
+      ${field('Планируемая сумма, ₽',inp('lead-amount',lead.estimated_amount||'','number','min="0" step="0.01"'))}
+      ${field('Адрес объекта',inp('lead-address',lead.address))}
+      ${field('Площадь, м²',inp('lead-area',lead.area||'','number','min="0" step="0.01"'))}
+      ${field('Следующий шаг',inp('lead-next',lead.next_step))}
+      ${field('Дата следующего шага',inp('lead-next-date',lead.next_step_date,'date'))}
+      ${field('Причина отказа',inp('lead-lost',lead.lost_reason))}
+      ${field('Заметки по продаже',inp('lead-notes',lead.notes))}
+    </div><div class="err" id="lead-error"></div><div class="row"><button class="primary" id="lead-save">Сохранить</button><button id="lead-cancel">Отмена</button></div>`);
+  $('#lead-cancel').onclick=closeModal;
+  $('#lead-save').onclick=async()=>{
+    const body={client_id:$('#lead-client').value,title:$('#lead-title').value,service:$('#lead-service').value,
+      stage:$('#lead-stage').value,source:$('#lead-source').value,estimated_amount:$('#lead-amount').value,
+      address:$('#lead-address').value,area:$('#lead-area').value,next_step:$('#lead-next').value,
+      next_step_date:$('#lead-next-date').value,lost_reason:$('#lead-lost').value,notes:$('#lead-notes').value};
+    try{if(lead.id)await api('/api/leads/'+lead.id,{method:'PUT',body});else await api('/api/leads',{method:'POST',body});
+      closeModal();tab='sales';await load();}
+    catch(e){$('#lead-error').textContent=e.message;}
+  };
+}
+
+async function leadCard(id) {
+  const {lead:l,events}=await api('/api/leads/'+id);
+  modal(`<h2>${esc(l.title)}</h2><div class="muted">${esc(clientName(l.client_id))} · ${esc(l.service)} · ${SALES_STAGE_LABELS[l.stage]}</div>
+    <div class="financial-summary"><div>Планируемая сумма: <b>${money(l.estimated_amount)}</b></div>
+      <div>Источник: ${esc(l.source||'не указан')}</div><div>Ответственный: ${esc(l.created_by)}</div>
+      ${l.address?'<div>Адрес: '+esc(l.address)+'</div>':''}${l.area?'<div>Площадь: '+Number(l.area).toLocaleString('ru-RU')+' м²</div>':''}
+      <div>Следующий шаг: ${l.next_step?esc(l.next_step):'<span class="overdue">не задан</span>'}${l.next_step_date?' · '+esc(l.next_step_date):''}</div>
+      ${l.notes?'<div>Заметки: '+esc(l.notes)+'</div>':''}${l.lost_reason?'<div>Причина отказа: '+esc(l.lost_reason)+'</div>':''}</div>
+    ${!l.converted_deal_id&&l.stage!=='lost'?`<div class="grid2" style="margin-top:12px">${field('Сумма подписанного договора, ₽',inp('lead-contract-amount',l.estimated_amount||'','number','min="0.01" step="0.01"'))}</div><div class="err" id="lead-convert-error"></div>`:''}
+    <h3 class="sec">История продажи</h3>${events.map(e=>`<div class="event"><span class="badge">${e.kind==='stage'?'Этап':'Комментарий'}</span> ${esc(e.text)}<div class="muted">${esc(e.created_by)} · ${new Date(e.created_at).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})}</div></div>`).join('')||'<div class="muted">История пока пуста</div>'}
+    <div class="row" style="margin-top:14px;flex-wrap:wrap">
+      ${!l.converted_deal_id&&l.stage!=='lost'?'<button class="primary" id="lead-convert">Заключить сделку → передать в объекты</button>':''}
+      ${!l.converted_deal_id&&l.stage!=='lost'&&(me.role==='admin'||l.created_by===me.login)?'<button id="lead-edit">Изменить</button>':''}
+      ${l.converted_deal_id?'<button class="primary" id="lead-open-object">Открыть объект №'+l.converted_deal_id+'</button>':''}
+      ${!l.converted_deal_id&&(me.role==='admin'||l.created_by===me.login)?'<button class="danger" id="lead-delete">Удалить продажу</button>':''}
+      <button id="lead-close">Закрыть</button></div>`);
+  $('#lead-close').onclick=closeModal;
+  const edit=$('#lead-edit');if(edit)edit.onclick=()=>leadForm(l);
+  const del=$('#lead-delete');if(del)del.onclick=async()=>{if(!confirm('Удалить эту продажу? Запись останется в журнале аудита.'))return;try{await api('/api/leads/'+id,{method:'DELETE'});closeModal();await load();}catch(e){alert(e.message);}};
+  const convert=$('#lead-convert');if(convert)convert.onclick=async()=>{
+    if(!confirm('Подтверждаете, что договор с клиентом заключён? Продажа закроется, а в воронке объектов появится новый объект.'))return;
+    const raw=$('#lead-contract-amount')?.value||'';
+    if(!(Number(raw)>0)){$('#lead-convert-error').textContent='Укажите сумму подписанного договора.';$('#lead-contract-amount')?.focus();return;}
+    try{const result=await api('/api/leads/'+id+'/convert',{method:'POST',body:{contract_amount:raw}});closeModal();tab='funnel';await load();await dealCard(result.deal_id);}catch(e){$('#lead-convert-error').textContent=e.message;}
+  };
+  const open=$('#lead-open-object');if(open)open.onclick=async()=>{closeModal();tab='funnel';await load();dealCard(l.converted_deal_id);};
+}
+
+function viewFunnel() {
+  const deals=S.deals.filter(d=>(!filterService||(filterService==='__none__'?!d.service:d.service===filterService))&&(!onlyStalled||d.stalled));
+  $('#view').innerHTML=`<div class="section-intro"><div><h2>Объекты</h2><p>Исполнение заключённых договоров: договор, работы, сдача и закрытие.</p></div></div>
+    <div class="toolbar"><select id="f-service"><option value="">Все услуги</option>${S.meta.services.map(s=>`<option ${s===filterService?'selected':''}>${esc(s)}</option>`).join('')}
+      <option value="__none__" ${filterService==='__none__'?'selected':''}>Без услуги</option></select>
+      <label style="margin:0"><input type="checkbox" id="f-stalled" style="width:auto" ${onlyStalled?'checked':''}> Только зависшие</label></div>
+    <div class="stage-chips">${S.meta.stages.map(stage=>`<button data-mstage="${stage}" class="${mobileStage===stage?'active':''}">${STAGE_LABELS[stage]} · ${deals.filter(d=>d.stage===stage).length}</button>`).join('')}</div>
+    <div class="kanban">${S.meta.stages.map(stage=>{const col=deals.filter(d=>d.stage===stage);return `<div class="col glass ${mobileStage===stage?'mobile-active':''}">
+      <h3>${STAGE_LABELS[stage]} <span class="sum">${col.length} · ${money(col.reduce((sum,d)=>sum+(d.amount||0),0))}</span></h3>
+      ${col.map(d=>`<button type="button" class="card glass object-card ${d.stalled?'stalled':''} ${d.id===glowDealId?'card-glow':''}" data-deal="${d.id}">
+        <span class="t">${esc(d.title)}${d.unread?`<span class="unread-badge" title="Непрочитанные сообщения в чате объекта">${d.unread}</span>`:''}</span>
+        <span class="m">${esc(clientName(d.client_id))}</span><span class="m">${d.service?`<span class="badge">${esc(d.service)}</span>`:'<span class="badge red">услуга не указана</span>'}${d.stalled?'<span class="badge red">завис</span>':''}
+        ${d.deadline_alert==='overdue'?'<span class="badge red">срок договора истёк</span>':''}${d.deadline_alert==='soon'?`<span class="badge gold">до конца договора ${d.days_left} дн.</span>`:''}
+        ${d.deadline_alert==='no_date'?'<span class="badge gold">нет даты окончания договора</span>':''}${d.to_pending?`<span class="badge red">ТО не выполнено до ${d.to_month_end}</span>`:''}</span>
+        <span class="m">${esc(d.address)}${d.area?' · '+d.area+' м²':''}</span><span class="m"><b>${money(d.amount)}</b>${d.debt>0?` · долг <span class="overdue">${money(d.debt)}</span>`:''}</span>
+        <span class="m">${d.next_step?'Следующий шаг: '+esc(d.next_step)+(d.next_step_date?' · '+d.next_step_date:''):'<span class="overdue">Не задан следующий шаг</span>'}</span>
+      </button>`).join('')||'<div class="muted">Пока пусто</div>'}</div>`;}).join('')}</div>`;
+  document.querySelectorAll('[data-mstage]').forEach(b=>b.onclick=()=>{mobileStage=b.dataset.mstage;viewFunnel();});
+  $('#f-service').onchange=e=>{filterService=e.target.value;viewFunnel();};
+  $('#f-stalled').onchange=e=>{onlyStalled=e.target.checked;viewFunnel();};
+  document.querySelectorAll('[data-deal]').forEach(b=>b.onclick=()=>dealCard(Number(b.dataset.deal)));
+  if(glowDealId){const g=glowDealId;setTimeout(()=>{if(glowDealId===g)glowDealId=null;},900);}
 }
 
 let modalCloseTimer = null;
