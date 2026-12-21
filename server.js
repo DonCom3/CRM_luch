@@ -270,8 +270,9 @@ function calculateDealProfit({ contractAmount, contractDate, stage, supplyCost, 
   const pendingCashOut = (costItems || []).filter(x => x.category === 'cash_out' && x.status === 'pending')
     .reduce((sum, x) => sum + Number(x.planned_amount || 0), 0);
   const contract = Number(contractAmount) || 0;
-  const plannedProfit = contractReady ? contract - plannedExpenses : null;
-  const forecastProfit = contractReady ? contract - forecastExpenses : null;
+  const roundMoney = value => Math.round((Number(value) + Number.EPSILON) * 100) / 100;
+  const plannedProfit = contractReady ? roundMoney(contract - plannedExpenses) : null;
+  const forecastProfit = contractReady ? roundMoney(contract - forecastExpenses) : null;
   return { ready: contractReady, missing: contractReady ? [] : [
       ...(!(contract > 0) ? ['сумма договора'] : []), ...(!contractDate ? ['дата заключения договора'] : []),
       ...(!['contract','work','done'].includes(stage) ? ['стадия «Договор» или «Работы»'] : [])],
