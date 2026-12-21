@@ -45,6 +45,10 @@ assert.match(server, /CREATE TABLE IF NOT EXISTS lead_events/,
   'переходы по этапам продаж сохраняют историю');
 assert.match(server, /const leads = user\.role === 'admin' \? allLeads : allLeads\.filter\(l => l\.created_by === user\.login\)/,
   'менеджер получает только свои продажи, администратор — все');
+assert.match(server, /if \(lead\.stage !== 'negotiation'\)[\s\S]{0,180}Передача в объекты доступна после подписания договора/,
+  'продажа не может попасть в исполнение до этапа переговоров и подписания договора');
+assert.match(server, /const OBJECT_STAGES = \['contract','work','done','refusal'\]/,
+  'основная воронка объектов содержит только договорные и исполнительные стадии');
 assert.match(server, /if \(lead\.converted_deal_id\) return send\(res,409/,
   'повторная конвертация одной продажи в объект запрещена');
 assert.match(server, /VALUES\(\?,\?,'contract'/,
