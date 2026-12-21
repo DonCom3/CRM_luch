@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ЛучСтрой Групп — генератор КП</title>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js" integrity="sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT" crossorigin="anonymous"></script>
 <style>
 :root{--bg:#232629;--panel:#2b2f33;--panel2:#343a40;--line:#454b52;--txt:#f3f4f6;--mut:#9ca3af;--y:#f43f4e;--yd:#d90429;--red:#f87171;--green:#4ade80}
 *{box-sizing:border-box}
@@ -162,8 +162,7 @@ const lines=t=>String(t||'').split('\n').map(x=>x.trim()).filter(Boolean);
 /* ============ Настройки по умолчанию ============ */
 const DEFAULTS={
   kpNumber:'', kpDate:new Date().toISOString().slice(0,10), validity:'15',
-  client:'ООО «ГТЛС»', clientAddress:'121354, г. Москва, ул. Дорогобужская, д. 14, стр. 5',
-  clientHead:'Генеральный директор: Корогодский Семён Леонидович',
+  client:'', clientAddress:'', clientHead:'',
   object:'Внутренний противопожарный водопровод под ключ',
   headline:'Внутренний противопожарный водопровод, который **не сгниёт изнутри**',
   subtitle:'Готовая система ВПВ на AntiFire: оборудование, монтаж, узлы контроля, испытания и документация — в одном договоре и с одной ответственностью за результат.',
@@ -209,7 +208,7 @@ const DEFAULTS={
   company:'ООО «ЛучСтрой Групп»', inn:'7733358505', ogrn:'1207700310795',
   license:'Лицензия МЧС № Л014-00101-77/00660705 от 29.06.2023',
   address:'117420, г. Москва, ул. Профсоюзная, д. 57, помещ. 1/7', site:'luchsg.ru',
-  contactName:'Владимир', phone:'+7 985 889-90-69', email:'kvv@luchsg.ru',
+  contactName:'', phone:'', email:'',
   director:'Вилков А. В.', manager:'Владимир',
   preset:'antifire', coverTag:'ПОСТАВКА + МОНТАЖ ПОД КЛЮЧ',
   painTop:'ВПВ под ключ · AntiFire', painEyebrow:'Почему обычная система дорожает после монтажа',
@@ -450,7 +449,7 @@ const FIELD_GROUPS=[
   ['director','Директор','text'],['manager','Исполнитель','text']]]
 ];
 let S=Object.assign({},DEFAULTS);
-const DEFAULT_SECTIONS=[{"title": "1. Оборудование", "rows": [{"num": "1.1", "name": "Шкаф ШПК-320-21 НЗК навесной закрытый красный, на 2 рукава и 2 огнетушителя", "type": "", "unit": "шт.", "qty": 42, "wp": 13000, "ws": 546000.0, "mp": 10000, "ms": 420000.0, "excluded": false}, {"num": "1.2", "name": "Клапан пожарный Ду65 КПЛ 65-1", "type": "", "unit": "шт.", "qty": 84, "wp": 3000, "ws": 252000.0, "mp": 6700, "ms": 562800.0, "excluded": false}, {"num": "1.3", "name": "Головка пожарная муфтовая ГМ-65", "type": "", "unit": "шт.", "qty": 84, "wp": 500, "ws": 42000.0, "mp": 700, "ms": 58800.0, "excluded": false}, {"num": "1.4", "name": "Диафрагма для пожарного крана ГМ-65 14,5–29 мм", "type": "", "unit": "шт.", "qty": 84, "wp": 300, "ws": 25200.0, "mp": 400, "ms": 33600.0, "excluded": false}, {"num": "1.5", "name": "Рукав пожарный 65 мм, 20 м, с ГР-65ал и РС-65,01ал", "type": "", "unit": "шт.", "qty": 84, "wp": 2000, "ws": 168000.0, "mp": 4000, "ms": 336000.0, "excluded": false}, {"num": "1.6", "name": "Подставка напольная каркасная под ШПК", "type": "", "unit": "шт.", "qty": 42, "wp": 500, "ws": 21000.0, "mp": 2000, "ms": 84000.0, "excluded": false}, {"num": "1.7", "name": "Огнетушитель порошковый ОП-8", "type": "", "unit": "шт.", "qty": 42, "wp": 500, "ws": 21000.0, "mp": 2500, "ms": 105000.0, "excluded": false}, {"num": "1.8", "name": "Огнетушитель углекислотный ОУ-3", "type": "", "unit": "шт.", "qty": 42, "wp": 500, "ws": 21000.0, "mp": 2500, "ms": 105000.0, "excluded": false}, {"num": "1.9", "name": "Затвор дисковый Ду125 Machaon BFV-02/W", "type": "", "unit": "шт.", "qty": 7, "wp": 8000, "ws": 56000.0, "mp": 18700, "ms": 130900.0, "excluded": false}, {"num": "1.10", "name": "Фланец и бурт Д125 AntiFire", "type": "", "unit": "шт.", "qty": 7, "wp": 4000, "ws": 28000.0, "mp": 6500, "ms": 45500.0, "excluded": false}, {"num": "1.11", "name": "Сигнализатор потока жидкости «Стрим» v.4", "type": "", "unit": "шт.", "qty": 7, "wp": 4000, "ws": 28000.0, "mp": 14000, "ms": 98000.0, "excluded": false}, {"num": "1.12", "name": "Манометр технический до 1,6 МПа, 100 мм", "type": "", "unit": "шт.", "qty": 7, "wp": 1000, "ws": 7000.0, "mp": 1300, "ms": 9100.0, "excluded": false}, {"num": "1.13", "name": "Воздухоотводчик автоматический 1/2″", "type": "", "unit": "шт.", "qty": 7, "wp": 1000, "ws": 7000.0, "mp": 1500, "ms": 10500.0, "excluded": false}, {"num": "1.14", "name": "Кран шаровой для манометра", "type": "", "unit": "шт.", "qty": 7, "wp": 1000, "ws": 7000.0, "mp": 1300, "ms": 9100.0, "excluded": false}, {"num": "1.15", "name": "Кран шаровой трёхходовой", "type": "", "unit": "шт.", "qty": 7, "wp": 1000, "ws": 7000.0, "mp": 1300, "ms": 9100.0, "excluded": false}, {"num": "1.16", "name": "Кран шаровой для слива воды", "type": "", "unit": "шт.", "qty": 7, "wp": 2000, "ws": 14000.0, "mp": 4500, "ms": 31500.0, "excluded": false}]}, {"title": "2. Трубопровод и фитинги", "rows": [{"num": "2.1", "name": "Труба AntiFire SDR13.6 Д125", "type": "", "unit": "м.", "qty": 400, "wp": 4500, "ws": 1800000.0, "mp": 4200, "ms": 1680000.0, "excluded": false}, {"num": "2.2", "name": "Труба AntiFire SDR7.4 Д90", "type": "", "unit": "м.", "qty": 200, "wp": 3200, "ws": 640000.0, "mp": 1950, "ms": 390000.0, "excluded": false}, {"num": "2.3", "name": "Труба AntiFire SDR7.4 Д75", "type": "", "unit": "м.", "qty": 200, "wp": 2600, "ws": 520000.0, "mp": 1500, "ms": 300000.0, "excluded": false}, {"num": "2.4", "name": "Отвод AntiFire Д125", "type": "", "unit": "шт.", "qty": 24, "wp": 3800, "ws": 91200.0, "mp": 3000, "ms": 72000.0, "excluded": false}, {"num": "2.5", "name": "Тройник AntiFire Д125", "type": "", "unit": "шт.", "qty": 8, "wp": 4000, "ws": 32000.0, "mp": 4000, "ms": 32000.0, "excluded": false}, {"num": "2.6", "name": "Отвод AntiFire Д90", "type": "", "unit": "шт.", "qty": 24, "wp": 2000, "ws": 48000.0, "mp": 750, "ms": 18000.0, "excluded": false}, {"num": "2.7", "name": "Отвод AntiFire Д75", "type": "", "unit": "шт.", "qty": 168, "wp": 2000, "ws": 336000.0, "mp": 420, "ms": 70560.0, "excluded": false}, {"num": "2.8", "name": "Тройник AntiFire Д125-90-125", "type": "", "unit": "шт.", "qty": 16, "wp": 3900, "ws": 62400.0, "mp": 3100, "ms": 49600.0, "excluded": false}, {"num": "2.9", "name": "Тройник AntiFire Д90-75-90", "type": "", "unit": "шт.", "qty": 84, "wp": 3000, "ws": 252000.0, "mp": 1300, "ms": 109200.0, "excluded": false}, {"num": "2.10", "name": "Седло вварное комбинированное Д125/25-1/2 ВР", "type": "", "unit": "шт.", "qty": 21, "wp": 1500, "ws": 31500.0, "mp": 360, "ms": 7560.0, "excluded": false}, {"num": "2.11", "name": "Муфта соединительная AntiFire Д125", "type": "", "unit": "шт.", "qty": 70, "wp": 3000, "ws": 210000.0, "mp": 1500, "ms": 105000.0, "excluded": false}, {"num": "2.12", "name": "Муфта соединительная AntiFire Д90", "type": "", "unit": "шт.", "qty": 40, "wp": 2800, "ws": 112000.0, "mp": 500, "ms": 20000.0, "excluded": false}, {"num": "2.13", "name": "Муфта соединительная AntiFire Д75", "type": "", "unit": "шт.", "qty": 10, "wp": 2200, "ws": 22000.0, "mp": 270, "ms": 2700.0, "excluded": false}, {"num": "2.14", "name": "Заглушка AntiFire Д125", "type": "", "unit": "шт.", "qty": 2, "wp": 2500, "ws": 5000.0, "mp": 1500, "ms": 3000.0, "excluded": false}, {"num": "2.15", "name": "Заглушка AntiFire Д90", "type": "", "unit": "шт.", "qty": 16, "wp": 2000, "ws": 32000.0, "mp": 400, "ms": 6400.0, "excluded": false}, {"num": "2.16", "name": "Заглушка AntiFire Д75", "type": "", "unit": "шт.", "qty": 84, "wp": 1800, "ws": 151200.0, "mp": 260, "ms": 21840.0, "excluded": false}, {"num": "2.17", "name": "Переход стальной приварной Ду100-125", "type": "", "unit": "шт.", "qty": 2, "wp": 3000, "ws": 6000.0, "mp": 1400, "ms": 2800.0, "excluded": false}, {"num": "2.18", "name": "Фланец стальной приварной плоский Ду125", "type": "", "unit": "шт.", "qty": 2, "wp": 3000, "ws": 6000.0, "mp": 1300, "ms": 2600.0, "excluded": false}, {"num": "2.19", "name": "Муфта комбинированная AntiFire Д75-2+1/2 НР", "type": "", "unit": "шт.", "qty": 84, "wp": 2800, "ws": 235200.0, "mp": 3400, "ms": 285600.0, "excluded": false}]}, {"title": "3. Крепёж, ПНР и мобилизация", "rows": [{"num": "3.1", "name": "Паста уплотнительная сантехническая, 1000 г", "type": "", "unit": "уп.", "qty": 1, "wp": 3000, "ws": 3000.0, "mp": 1000, "ms": 1000.0, "excluded": false}, {"num": "3.2", "name": "Лён сантехнический, 1000 г", "type": "", "unit": "уп.", "qty": 1, "wp": 3000, "ws": 3000.0, "mp": 1000, "ms": 1000.0, "excluded": false}, {"num": "3.3", "name": "Хомут трубный с гайкой М10, 70–80 мм", "type": "", "unit": "шт.", "qty": 200, "wp": 100, "ws": 20000.0, "mp": 100, "ms": 20000.0, "excluded": false}, {"num": "3.4", "name": "Хомут трубный с гайкой М10, 90–100 мм", "type": "", "unit": "шт.", "qty": 200, "wp": 100, "ws": 20000.0, "mp": 100, "ms": 20000.0, "excluded": false}, {"num": "3.5", "name": "Хомут трубный с гайкой М10, 120–130 мм", "type": "", "unit": "шт.", "qty": 400, "wp": 100, "ws": 40000.0, "mp": 100, "ms": 40000.0, "excluded": false}, {"num": "3.6", "name": "Шпилька резьбовая М10", "type": "", "unit": "шт.", "qty": 800, "wp": 200, "ws": 160000.0, "mp": 180, "ms": 144000.0, "excluded": false}, {"num": "3.7", "name": "Шпилька резьбовая М16", "type": "", "unit": "шт.", "qty": 15, "wp": 200, "ws": 3000.0, "mp": 1000, "ms": 15000.0, "excluded": false}, {"num": "3.8", "name": "Траверс монтажный С-образный", "type": "", "unit": "шт.", "qty": 400, "wp": 300, "ws": 120000.0, "mp": 350, "ms": 140000.0, "excluded": false}, {"num": "3.9", "name": "ПНР (пусконаладочные работы)", "type": "", "unit": "шт.", "qty": 1, "wp": 20000, "ws": 20000.0, "mp": 30000, "ms": 30000.0, "excluded": false}, {"num": "3.10", "name": "Мобилизация", "type": "", "unit": "шт.", "qty": 1, "wp": 20000, "ws": 20000.0, "mp": 0, "ms": 0.0, "excluded": false}]}];
+const DEFAULT_SECTIONS=[];
 const cloneSections=a=>JSON.parse(JSON.stringify(a));
 let sections=cloneSections(DEFAULT_SECTIONS);
 const DEFAULT_PARTNERS=[
@@ -1407,131 +1406,17 @@ function prepareFromFile(rows,meta,fileName){
       S.clientAddress='Объект: '+meta.objectLine;}}
   renderFields();syncPresetSelect();
   return note;}
-/* Пример аэрозольного КП (смета ООО «СМС», 23 позиции) */
-const AERO_SECTIONS=[{title:'Позиции',rows:[["1","Прибор приемно-контрольный и управления пожарный \"Сириус\"","шт.",6,18000,108000,33400,200400],["2","АГС-11/5-00 + ВЭЛ Генератор огнетушащего аэрозоля (масса аэрозоля 1.5 кг, выход аэрозоля по периметру 360°, узел запуска ВЭЛ)","шт.",12,4000,48000,12100,145200],["3","Блок сигнально-пусковой адресный С2000-СП2 исп.02","шт.",12,1500,18000,2821,33852],["4","Извещатель пожарный дымовой оптико-электронный адресно-аналоговый ДИП-34А-03","шт.",18,1500,27000,1520.97,27377.46],["5","Извещатель пожарный ручной адресный ИПР 513-3АМ исп.01 IP67","шт.",18,1500,27000,4039.54,72711.72],["6","Извещатель охранный точечный магнитоконтактный адресный С2000-АР1 с ИО 102-20","шт.",18,1500,27000,1118.13,20126.34],["7","ЛЮКС-24 \"Автоматика отключена\"","шт.",18,1500,27000,557,10026],["8","ЛЮКС-24 \"Аэрозоль не входи\" \"Аэрозоль уходи\"","шт.",36,1500,54000,557,20052],["9","Маяк-24-КПМ2 Оповещатель охранно-пожарный свето-звуковой","шт.",6,1500,9000,926,5556],["10","УК-ВК/04 Устройство коммутационное","шт.",6,1500,9000,1912,11472],["11","Аккумулятор 12 В, 17 Ач","шт.",12,750,9000,2530,30360],["12","Ключ SB 1990 A TouchMemory (черный)","шт.",30,0,0,59,1770],["13","КПСЭнг(А)-FRLS 1х2х0,5 Кабель для систем ОПС и СОУЭ огнестойкий, не поддерживающий горения, экранированный","м",1500,200,300000,26,39000],["14","Металлорукав без ПВХ изоляции (наружный диаметр 12,5 мм, внутренний диаметр 9,6 мм) РЗ-Ц 10 (zeta42521)","м",1500,100,150000,58.17,87255],["15","Скоба двухлапковая оцинкованная с двумя отверстиями для трубы диаметром 14-15мм СД 14-15 (zeta41612)","шт.",4500,5,22500,7.1,31950],["16","Саморезы с потайной головкой и мелким шагом","шт.",1800,5,9000,9.2,16560],["17","КМ-О (4к)-IP41-m Огнестойкая коробка, 2 керам.колодки 2 х 3мм²","шт.",72,1500,108000,338,24336],["18","Модуль подключения нагрузки МПН","шт.",72,25,1800,103,7416],["19","Пена огнестойкая ULTIMA PRO, 750 мл","шт.",18,1500,27000,700,12600],["20","Изолента цветная 15х25мм","уп.",6,0,0,710,4260],["21","Заземление","компл.",6,5000,30000,5000,30000],["22","Сертификация ДГУ","компл.",1,20000,0,20000,20000],["23","Транспортные расходы","компл.",1,80000,0,80000,80000]]
- .map(a=>({num:a[0],name:a[1],type:'',unit:a[2],qty:a[3],wp:a[4],ws:a[5],mp:a[6],ms:a[7],total:a[5]+a[7],excluded:false}))}];
-
-
-/* ============ Excel (.xlsx): свой парсер с формулами ============
-   SheetJS выбрасывает ячейки, у которых формула есть, а кэшированного
-   значения нет (<v></v>) — так в смете ГТЛС терялись количества =G4*2.
-   Поэтому .xlsx читаем сами тем же unzip, что и .docx, и вычисляем формулы.
-   SheetJS остаётся для старых .xls и .csv. */
-function colToNum(col){let n=0;for(const ch of col)n=n*26+(ch.charCodeAt(0)-64);return n-1;}
-async function parseXlsx(buf){
-  const dec=new TextDecoder('utf-8');
-  let sheetPath='xl/worksheets/sheet1.xml';
-  try{
-    const wbXml=dec.decode(await unzipEntry(buf,'xl/workbook.xml'));
-    const relsXml=dec.decode(await unzipEntry(buf,'xl/_rels/workbook.xml.rels'));
-    const idM=wbXml.match(/<sheet[^>]*r:id="([^"]+)"/);
-    if(idM){
-      const relM=relsXml.match(new RegExp('Id="'+idM[1]+'"[^>]*Target="([^"]+)"'));
-      if(relM)sheetPath=relM[1].startsWith('/')?relM[1].slice(1)
-        :(relM[1].startsWith('xl/')?relM[1]:'xl/'+relM[1].replace(/^\.\//,''));}
-  }catch(e){/* берём sheet1.xml по умолчанию */}
-  let shared=[];
-  try{
-    const ssXml=dec.decode(await unzipEntry(buf,'xl/sharedStrings.xml'));
-    shared=[...ssXml.matchAll(/<si>([\s\S]*?)<\/si>/g)].map(m=>xmlText(m[1]));
-  }catch(e){shared=[];}
-  const xml=dec.decode(await unzipEntry(buf,sheetPath));
-  const cells={};let maxR=0,maxC=0;
-  const cellRe=/<c\s+([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g;let m;
-  while((m=cellRe.exec(xml))!==null){
-    const attrs=m[1],inner=m[2]||'';
-    const refM=attrs.match(/\br="([A-Z]+)(\d+)"/);if(!refM)continue;
-    const ref=refM[1]+refM[2],r=+refM[2]-1,c=colToNum(refM[1]);
-    const tM=attrs.match(/\bt="([^"]+)"/),type=tM?tM[1]:'n';
-    const fM=inner.match(/<f[^>]*>([^<]*)<\/f>/);
-    const vM=inner.match(/<v>([^<]*)<\/v>/);
-    let v=null;
-    if(type==='s'&&vM)v=shared[parseInt(vM[1],10)]??null;
-    else if(type==='inlineStr')v=xmlText(inner);
-    else if(type==='str'&&vM)v=xmlText(vM[1]);
-    else if(vM&&vM[1].trim()!=='')v=parseNum(vM[1]);
-    cells[ref]={v,f:fM?fM[1]:null};
-    if(r>maxR)maxR=r;if(c>maxC)maxC=c;}
-  if(!Object.keys(cells).length)throw new Error('в Excel-файле нет данных на первом листе');
-  const cache={};
-  function cellVal(ref,depth){
-    if(ref in cache)return cache[ref];
-    const cell=cells[ref];let v=cell?cell.v:null;
-    if((v===undefined||v===null)&&cell&&cell.f&&(depth||0)<30){
-      try{v=evalFormula(String(cell.f),depth||0);}catch(e){v=null;}}
-    cache[ref]=(v===undefined?null:v);return cache[ref];}
-  function evalFormula(f,depth){
-    let expr=f.replace(/^=/,'').replace(/;/g,',');
-    expr=expr.replace(/SUM\(\s*\$?([A-Z]+)\$?(\d+)\s*:\s*\$?([A-Z]+)\$?(\d+)\s*\)/gi,(mm,c1,r1,c2,r2)=>{
-      let sum=0;
-      for(let r=Math.min(+r1,+r2);r<=Math.max(+r1,+r2);r++)
-        for(let c=colToNum(c1);c<=colToNum(c2);c++){
-          let col='',x=c+1;while(x>0){const rem=(x-1)%26;col=String.fromCharCode(65+rem)+col;x=Math.floor((x-1)/26);}
-          const v=cellVal(col+r,depth+1);if(typeof v==='number')sum+=v;}
-      return '('+sum+')';});
-    expr=expr.replace(/\$?([A-Z]+)\$?(\d+)/g,(mm,col,row)=>{
-      const v=cellVal(col+row,depth+1);
-      return '('+(typeof v==='number'?v:0)+')';});
-    if(!/^[0-9.+\-*/()\s]+$/.test(expr))throw new Error('unsupported formula');
-    const v=Function('"use strict";return('+expr+')')();
-    return (typeof v==='number'&&isFinite(v))?v:null;}
-  const rows=[];
-  for(let r=0;r<=maxR;r++){const row=[];
-    for(let c=0;c<=maxC;c++){
-      let col='',x=c+1;while(x>0){const rem=(x-1)%26;col=String.fromCharCode(65+rem)+col;x=Math.floor((x-1)/26);}
-      row.push(cellVal(col+(r+1),0));}
-    rows.push(row);}
-  return rows;}
-
-function handleFile(file){
-  if(!file)return;
-  const name=(file.name||'').toLowerCase();
-  const rd=new FileReader();
-  rd.onerror=()=>setStatus('err','Не удалось прочитать файл.');
-  if(name.endsWith('.docx')){
-    rd.onload=async e=>{try{
-        const parsed=await parseDocx(e.target.result);
-        const note=prepareFromFile(parsed.rows,parsed,file.name);
-        parseRows(parsed.rows,note);
-      }catch(err){setStatus('err','Не удалось прочитать Word-файл: '+err.message);}};
-    rd.readAsArrayBuffer(file);return;}
-  if(name.endsWith('.doc')){
-    setStatus('err','Старый формат .doc не поддерживается. Сохраните файл как .docx или Excel и загрузите снова.');return;}
-  if(name.endsWith('.xlsx')){
-    rd.onload=async e=>{
-      try{
-        const rows=await parseXlsx(e.target.result);
-        const note=prepareFromFile(rows,null,file.name);
-        parseRows(rows,note);return;
-      }catch(err1){
-        if(typeof XLSX==='undefined'){
-          setStatus('err','Не удалось прочитать Excel-файл: '+err1.message);return;}
-        try{
-          const wb=XLSX.read(new Uint8Array(e.target.result),{type:'array'});
-          const rows=sheetRowsWithFormulas(wb.Sheets[wb.SheetNames[0]]);
-          const note=prepareFromFile(rows,null,file.name);
-          parseRows(rows,note);
-        }catch(err){setStatus('err','Не удалось прочитать файл: '+err.message);}}};
-    rd.readAsArrayBuffer(file);return;}
-  if(typeof XLSX==='undefined'){
-    setStatus('err','Не загрузилась библиотека Excel (нужен интернет при первом открытии). Проверьте соединение и обновите страницу.');return;}
-  rd.onload=e=>{try{
-      const wb=XLSX.read(new Uint8Array(e.target.result),{type:'array'});
-      const ws=wb.Sheets[wb.SheetNames[0]];
-      const rows=sheetRowsWithFormulas(ws);
-      const note=prepareFromFile(rows,null,file.name);
-      parseRows(rows,note);
-    }catch(err){setStatus('err','Не удалось прочитать файл: '+err.message);}};
-  rd.readAsArrayBuffer(file);}
+/* Пустой шаблон: реальные сметы клиентов не хранятся в исходном коде. */
+const AERO_SECTIONS=[];
 function useSample(){
   sections=cloneSections(DEFAULT_SECTIONS);
   S=Object.assign({},DEFAULTS);renderFields();syncPresetSelect();
-  setStatus('ok','Загружен пример — то самое КП для ООО «ГТЛС». Замените смету своим файлом Excel или Word и поменяйте клиента слева.');
+  setStatus('info','Открыт пустой шаблон. Добавьте собственную смету и реквизиты клиента.');
   refresh();}
 function useSampleAero(){
   sections=cloneSections(AERO_SECTIONS);
   S=Object.assign({},DEFAULTS);applyPreset('aero',{silent:true,forceExample:true});
-  setStatus('ok','Загружен пример — КП аэрозольного пожаротушения для ООО «СМС». Замените смету своим файлом Excel или Word и поменяйте клиента слева.');
+  setStatus('info','Открыт пустой шаблон. Добавьте собственную смету и реквизиты клиента.');
   refresh();}
 function exportJSON(){
   const blob=new Blob([JSON.stringify({preset:S.preset,S,partners},null,2)],{type:'application/json'});
@@ -1596,7 +1481,7 @@ if(sections.length)setStatus('info','Восстановлен черновик �
   sections = [];
   if (client) { S.client = client; S.clientAddress = ''; S.clientHead = ''; }
   if (object) S.object = object + (address ? ' — ' + address : '');
-  S.contactName = 'Владимир'; S.email = 'kvv@luchsg.ru'; S.phone = '+7 985 889-90-69';
+  S.contactName = ''; S.email = ''; S.phone = '';
   renderFields(); syncPresetSelect(); refresh();
   setStatus('info', 'КП для сделки из CRM' + (client ? ': ' + client : '') +
     '. Загрузите смету Excel или Word слева, проверьте КП и нажмите «Прикрепить КП к сделке и вернуться».');
