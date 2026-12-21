@@ -445,7 +445,9 @@ function getActualProfitSnapshot(dealId) {
   if (!row) return null;
   let details = {};
   try { details = JSON.parse(row.details_json || '{}'); } catch {}
-  return { ...row, details };
+  const history = db.prepare('SELECT previous_adjustment,new_adjustment,reason,changed_by,changed_at FROM deal_profit_snapshot_history WHERE snapshot_id=? ORDER BY id DESC')
+    .all(row.id);
+  return { ...row, details, history };
 }
 function createActualProfitSnapshot(dealId, actor) {
   const deal = db.prepare('SELECT * FROM deals WHERE id=? AND deleted_at IS NULL').get(dealId);
@@ -459,7 +461,8 @@ function createActualProfitSnapshot(dealId, actor) {
 
   const paidRequests = db.prepare(`SELECT r.id, r.title, r.paid_at, o.id AS offer_id, o.delivery_cost
     FROM supply_requests r JOIN supply_offers o ON o.id=r.selected_offer_id AND o.request_id=r.id AND o.deleted_at IS NULL
-    WHERE r.deal_id=? AND r.deleted_at IS NULL AND r.status IN ('paid','delivery','received')
+    WHERE r.deal_id=? AND r.deleted_at IS NULL
+      AND (r.status='paid' OR (r.status IN ('delivery','received') AND r.paid_at IS NOT NULL))
     ORDER BY r.id`).all(dealId);
   const paidSupply = paidRequests.map(r => {
     const goods = db.prepare('SELECT COALESCE(SUM(qty*price),0) AS total FROM supply_offer_items WHERE offer_id=?')
