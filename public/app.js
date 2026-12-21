@@ -2083,7 +2083,7 @@ function kpSearchInjected() {
   }
   window.addEventListener('message', e => {
     const d = e.data || {};
-    if (d.type !== 'crm-doc-search') return;
+    if (e.source !== parent || d.type !== 'crm-doc-search') return;
     clear();
     const q = fold(String(d.query || '').trim());
     if (q.length < 2) return;
