@@ -159,6 +159,24 @@ function canManageClientUI(c) {
   return !!c && (me?.role === 'admin' || c.created_by === me?.login ||
     S.deals.some(d => d.client_id === c.id && d.created_by === me?.login));
 }
+function profileForm() {
+  modal(`<h2>Мои контакты для КП</h2>
+    <p class="muted">Эти данные автоматически подставляются в коммерческие предложения, которые вы создаёте из CRM.</p>
+    ${field('ФИО / имя ответственного', inp('profile-name', me.full_name || ''))}
+    ${field('Рабочий телефон', inp('profile-phone', me.phone || ''))}
+    ${field('Рабочий email', inp('profile-email', me.email || '', 'email'))}
+    <div class="err" id="profile-err"></div>
+    <div style="display:flex;gap:10px"><button class="primary" id="profile-save">Сохранить</button><button id="profile-cancel">Отмена</button></div>`);
+  $('#profile-cancel').onclick = closeModal;
+  $('#profile-save').onclick = async () => {
+    try {
+      me = { ...me, ...await api('/api/me', { method: 'PUT', body: {
+        full_name: $('#profile-name').value, phone: $('#profile-phone').value, email: $('#profile-email').value
+      } }) };
+      closeModal(); render();
+    } catch (e) { $('#profile-err').textContent = e.message; }
+  };
+}
 function render() {
   const active = S.deals.filter(d => d.stage !== 'done' && d.stage !== 'refusal');
   const funnelSum = active.reduce((s,d) => s + (d.amount||0), 0);
@@ -177,7 +195,7 @@ function render() {
       <div class="logo-box"><img src="${LOGO}" alt="Луч Строй Групп"></div>
       <div><h1>CRM · ЛучСтрой Групп</h1><div class="sub">Пожарная безопасность · Москва</div></div>
       <div class="spacer"></div>
-      <span class="user-chip"><span class="avatar">${esc(me.login.slice(0,2).toUpperCase())}</span>${esc(me.login)} · ${me.role === 'admin' ? 'администратор' : 'менеджер'}</span>
+      <span class="user-chip" id="profile-btn" role="button" tabindex="0" title="Изменить контактные данные для КП"><span class="avatar">${esc(me.login.slice(0,2).toUpperCase())}</span>${esc(me.login)} · ${me.role === 'admin' ? 'администратор' : 'менеджер'}</span>
       ${animSwitchHtml()}
       <span id="push-ui"></span>
       <button class="small" id="logout">Выйти</button>
@@ -198,6 +216,9 @@ ${tab === 'funnel' ? `<div class="stats">
       .map(([k,l,ic]) => `<button data-tab="${k}" class="${tab===k?'active':''}"><span class="ic">${ic}</span>${l}${k==='chats' ? '<span class="tab-badge" id="chats-badge" hidden></span>' : ''}</button>`).join('')}</nav>
     <div id="view"></div>
   </div>`;
+  const openProfile = () => profileForm();
+  $('#profile-btn').onclick = openProfile;
+  $('#profile-btn').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openProfile(); } };
   $('#logout').onclick = async () => {
     try {
       const currentSub = pushReg ? await pushReg.pushManager.getSubscription() : null;
