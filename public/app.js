@@ -765,7 +765,7 @@ function readItemsEditor(prefix, withLimit) {
       request_item_id: row.dataset.requestItemId ? Number(row.dataset.requestItemId) : null };
   }).filter(x => x.name);
 }
-function supplierForm(s = {}, backDealId = null) {
+function supplierForm(s = {}, backDealId = null, returnToOffer = null) {
   modal(`<h2>${s.id ? 'Поставщик' : 'Новый поставщик'}</h2><div class="grid2">
     ${field('Название *', inp('sup-name', s.name))}
     ${field('Контактное лицо', inp('sup-contact', s.contact))}
@@ -778,8 +778,15 @@ function supplierForm(s = {}, backDealId = null) {
   /* Из реестра снабжения «Отмена»/сохранение закрывают окно (раньше здесь
      был только render() — окно оставалось висеть, закрывалось лишь кликом
      по фону). Из карточки объекта возвращаемся в карточку. */
-  const back = () => backDealId ? dealCard(backDealId)
-    : (closeModal(), tab = 'supply', render());
+  const back = async () => {
+    if (returnToOffer) {
+      const freshData = await api(`/api/deals/${backDealId}/supply`);
+      offerForm(returnToOffer.deal, freshData, returnToOffer.req, returnToOffer.draft);
+      return;
+    }
+    if (backDealId) { dealTab = 'supply'; await dealCard(backDealId); return; }
+    closeModal(); tab = 'supply'; render();
+  };
   $('#sup-cancel').onclick = back;
   $('#sup-save').onclick = async () => {
     try {
@@ -859,14 +866,14 @@ function supplyRequestForm(deal, data, req = null) {
   $('#sr-submit').onclick = () => save(true);
   $('#sr-draft').onclick = () => save(false);
 }
-function offerForm(deal, data, req) {
-  const items = req.items.map(x => ({ name: x.name, qty: x.qty, unit: x.unit, price: '', request_item_id: x.id }));
+function offerForm(deal, data, req, draft = null) {
+  const items = draft?.rows || req.items.map(x => ({ name: x.name, qty: x.qty, unit: x.unit, price: '', request_item_id: x.id }));
   modal(`<h2>Предложение поставщика по заявке №${req.id}</h2>
     <div class="grid2">
-    ${field('Поставщик *', sel('of-supplier', [['', '— выберите —'], ...data.suppliers.map(s => [s.id, s.name])], ''))}
-    ${field('Доставка, ₽', inp('of-delivery', 0, 'number'))}
-    ${field('Срок поставки, дней', inp('of-days', '', 'number'))}
-    ${field('Условия оплаты', inp('of-terms', '', 'text', 'placeholder="например: предоплата 50%, отсрочка 14 дней"'))}
+    ${field('Поставщик *', sel('of-supplier', [['', '— выберите —'], ...data.suppliers.map(s => [s.id, s.name])], draft?.supplier_id || ''))}
+    ${field('Доставка, ₽', inp('of-delivery', draft?.delivery ?? 0, 'number'))}
+    ${field('Срок поставки, дней', inp('of-days', draft?.days ?? '', 'number'))}
+    ${field('Условия оплаты', inp('of-terms', draft?.terms ?? '', 'text', 'placeholder="например: предоплата 50%, отсрочка 14 дней"'))}
     </div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0">
       <button id="of-new-supplier">+ Новый поставщик</button>
@@ -899,7 +906,10 @@ function offerForm(deal, data, req) {
   }).filter(x => x.name);
   renderEditor(items);
   $('#of-cancel').onclick = () => { dealTab = 'supply'; dealCard(deal.id); };
-  $('#of-new-supplier').onclick = () => supplierForm({}, deal.id);
+  $('#of-new-supplier').onclick = () => supplierForm({}, deal.id, {
+    deal, req, draft: { supplier_id: $('#of-supplier').value, delivery: $('#of-delivery').value,
+      days: $('#of-days').value, terms: $('#of-terms').value, rows: readEditor() }
+  });
   $('#of-import').onclick = async () => {
     const file = $('#of-file').files[0];
     if (!file) return alert('Выберите счёт Excel или Word');
