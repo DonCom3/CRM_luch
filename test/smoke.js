@@ -44,6 +44,9 @@ function assert(cond, msg) { if (!cond) throw new Error('FAIL: ' + msg); console
     const publicKp = await fetch(base + '/kp-generator.html', { redirect: 'manual' });
     assert(publicKp.status === 302 && publicKp.headers.get('location') === '/',
       'генератор КП перенаправляет на вход без сессии');
+    const publicBackup = await fetch(base + '/api/backup', { redirect: 'manual' });
+    assert(publicBackup.status === 302 && publicBackup.headers.get('location') === '/',
+      'резервная копия недоступна без авторизации');
     let r = await req('/api/login', { method: 'POST', body: { login: 'KVV123', password: 'wrong' } });
     assert(r.status === 401, 'неверный пароль отклонён');
     r = await req('/api/login', { method: 'POST', body: { login: 'KVV123', password: env.INITIAL_PASSWORD_KVV123 } });
@@ -55,6 +58,11 @@ function assert(cond, msg) { if (!cond) throw new Error('FAIL: ' + msg); console
     assert(r.status === 400, 'короткий пароль отклонён');
     r = await req('/api/change-password', { method: 'POST', body: { current: env.INITIAL_PASSWORD_KVV123, next: newPw } });
     assert(r.status === 200, 'пароль сменён');
+    const backup = await fetch(base + '/api/backup', { headers: { Cookie: cookie } });
+    const backupBytes = Buffer.from(await backup.arrayBuffer());
+    assert(backup.status === 200 && backup.headers.get('content-type') === 'application/octet-stream'
+      && backupBytes.subarray(0, 16).toString() === 'SQLite format 3\\0' && backupBytes.length > 1000,
+      'администратор скачивает полноценную резервную копию SQLite');
     r = await req('/api/me', { method: 'PUT', body: {
       full_name: 'Иван Ответственный', phone: '+7 (495) 123-45-67', email: 'manager@luchsg.ru' } });
     assert(r.status === 200 && r.data.full_name === 'Иван Ответственный'
