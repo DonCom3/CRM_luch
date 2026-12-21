@@ -256,11 +256,14 @@ function assert(cond, msg) { if (!cond) throw new Error('FAIL: ' + msg); console
     r = await req('/api/state');
     assert(!r.data.deals.some(d => d.id === dealId) && !r.data.clients.some(c => c.id === clientId)
       && !r.data.files.some(f => f.id === fileId), 'state manager не раскрывает чужие сделки, клиентов и файлы');
-    assert(!r.data.supply_signals.some(s => s.deal_id === collabDealId),
-      'менеджер не видит сигналы по чужому объекту даже если добавлен его участником');
-    assert(r.data.deals.find(d => d.id === collabDealId).attention_visible === false
+    assert(r.data.supply_signals.some(s => s.deal_id === collabDealId),
+      'менеджер видит сигналы по объекту, в который он добавлен участником');
+    assert(r.data.deals.find(d => d.id === collabDealId).attention_visible === true
       && r.data.deals.find(d => d.id === managerDealId).attention_visible === true,
-      'видимость проблем отделена от доступа участника к карточке объекта');
+      'создатель и назначенный участник видят сигналы своих объектов');
+    assert(!r.data.deals.some(d => d.id === dealId)
+      && !r.data.supply_signals.some(s => s.deal_id === dealId),
+      'менеджер не видит чужие объекты и сигналы по ним');
     r = await req('/api/analytics');
     assert(r.status === 200 && r.data.debts.every(d => d.id !== dealId)
       && r.data.deadlines.every(d => d.id !== dealId), 'аналитика manager не раскрывает чужие суммы и сроки');
