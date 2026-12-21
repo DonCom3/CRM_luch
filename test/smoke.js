@@ -8,6 +8,10 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'crm-test-'));
+const vendorDir = path.join(__dirname, '..', 'public', 'vendor');
+const vendorProbe = path.join(vendorDir, 'mime-probe.mjs');
+fs.mkdirSync(vendorDir, { recursive: true });
+fs.writeFileSync(vendorProbe, 'export const pdfjsMimeProbe = true;');
 const PORT = 3107;
 const initPw = () => 'Tmp-' + crypto.randomBytes(9).toString('hex');
 const env = { ...process.env, PORT: String(PORT), DATA_DIR: tmp, COOKIE_SECURE: '0',
@@ -37,6 +41,9 @@ function assert(cond, msg) { if (!cond) throw new Error('FAIL: ' + msg); console
     const appSource = fs.readFileSync(path.join(__dirname, '..', 'public', 'app.js'), 'utf8');
     assert(appSource.includes("isEvalSupported: false") && appSource.includes("import('/vendor/pdf.mjs')"),
       'PDF viewer отключает eval и использует локальный ES-модуль');
+        const mjsResponse = await fetch(base + '/vendor/mime-probe.mjs');
+    assert(mjsResponse.status === 200 && (mjsResponse.headers.get('content-type') || '').startsWith('text/javascript'),
+      'сервер отдаёт PDF.js ES-модули с корректным JavaScript MIME type');
         const publicHtml = await fetch(base + '/', { redirect: 'manual' });
     const mainCsp = publicHtml.headers.get('content-security-policy') || '';
     const mainHtml = await publicHtml.text();
@@ -244,6 +251,8 @@ function assert(cond, msg) { if (!cond) throw new Error('FAIL: ' + msg); console
     console.log('\nSMOKE TEST PASSED');
   } finally {
     srv.kill();
-    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.rmSync(vendorProbe, { force: true });
+    try { fs.rmdirSync(vendorDir); } catch {}
+        fs.rmSync(tmp, { recursive: true, force: true });
   }
 })().catch(e => { console.error(e.message); process.exit(1); });
