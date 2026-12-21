@@ -71,7 +71,7 @@ header.top{
 .top h1{font-size:18px;margin:0;font-weight:600}
 .top .sub{color:var(--fg-muted);font-size:12px}
 .spacer{flex:1}
-.user-chip{font-size:13px;color:var(--fg-muted);display:flex;align-items:center;gap:8px}
+.user-chip{cursor:pointer;font-size:13px;color:var(--fg-muted);display:flex;align-items:center;gap:8px}
 .avatar{
   width:34px;height:34px;border-radius:50%;
   display:inline-flex;align-items:center;justify-content:center;
