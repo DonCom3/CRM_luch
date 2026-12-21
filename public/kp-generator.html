@@ -1113,7 +1113,6 @@ function setStatus(type,msg){const el=$('status');el.className='status '+type;el
 
 /* ============ PDF: печать точного HTML эталона ============ */
 /* ============ Умная ссылка: кодирование состояния КП ============ */
-const NOTIFY_EMAIL='kvv@luchsg.ru';
 const SMART_LINK_BASE='https://doncom3.github.io/luch-kp-generator/kp.html';
 function smartState(){
   const base=Object.assign({},DEFAULTS,(PRESETS[S.preset]||PRESETS.antifire).fields);
@@ -1172,14 +1171,16 @@ async function decodeSmartData(data){
 /* ============ Умная ссылка из генератора ============ */
 async function makeSmartLink(){
   const label=($('smartLabel').value||'').trim().replace(/\s+/g,'-');
+  const notifyEmail=(S.email||'').trim();
   if(!sections.length){setStatus('err','Сначала загрузите смету или нажмите «Пример».');return;}
-  if(!label){setStatus('err','Укажите метку получателя, например gtls-korogodsky.');$('smartLabel').focus();return;}
+  if(!label){setStatus('err','Укажите метку получателя.');$('smartLabel').focus();return;}
+  if(!notifyEmail){setStatus('err','Укажите email ответственного менеджера в контактах КП перед созданием умной ссылки.');return;}
   const data=await encodeSmartData(smartState());
   const url=SMART_LINK_BASE+'?c='+encodeURIComponent(label)+'#d='+data;
   $('smartUrl').value=url;
   $('smartBox').style.display='block';
   $('smartLen').textContent='Длина ссылки: '+url.length+' символов. Одна метка — один получатель: для другого человека сделайте ссылку с другой меткой, тогда будет видно, чью ссылку переслали.';
-  setStatus('ok','Умная ссылка готова. Отправьте её клиенту вместо файла: при открытии придёт письмо на '+NOTIFY_EMAIL+'.');
+  setStatus('ok','Умная ссылка готова. Отправьте её клиенту вместо файла: при открытии придёт письмо на '+notifyEmail+'.');
 }
 async function copySmartLink(){
   const url=$('smartUrl').value;if(!url)return;
