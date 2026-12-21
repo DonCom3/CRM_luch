@@ -85,7 +85,7 @@ const pendingMutations = new Map();
 async function api(path, opts = {}) {
   const method = (opts.method || 'GET').toUpperCase();
   const bodyText = opts.body ? JSON.stringify(opts.body) : '';
-  const dedupeKey = method === 'GET' || /\/api\/files/.test(path)
+  const dedupeKey = method === 'GET' || /\/files(\/|$)/.test(path)
     ? null : `${method}:${path}:${bodyText}`;
   if (dedupeKey && pendingMutations.has(dedupeKey)) return pendingMutations.get(dedupeKey);
   const request = (async () => {
