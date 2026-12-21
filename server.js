@@ -952,7 +952,24 @@ async function api(req, res, url) {
     audit(user.login,'create','lead',id,`Создана продажа «${lead.title}» для клиента «${client.name}»`);
     return send(res,201,{ id });
   }
-  let lm = p.match(/^\/api\/leads\/(\d+)$/);
+  let lm = p.match(/^\/api\/leads\/(\d+)\/events$/);
+  if (lm && method === 'POST') {
+    const id = Number(lm[1]);
+    const lead = db.prepare('SELECT * FROM leads WHERE id=? AND deleted_at IS NULL').get(id);
+    if (!lead) return send(res,404,{ error:'Продажа не найдена' });
+    if (user.role !== 'admin' && lead.created_by !== user.login) return send(res,403,{ error:'Нет доступа к этой продаже' });
+    const b = await readBody(req);
+    const kind = ['call','meeting','comment'].includes(b.kind) ? b.kind : 'comment';
+    const text = str(b.text,1000);
+    if (!text) return send(res,400,{ error:'Опишите результат контакта' });
+    const stamp = now();
+    db.prepare('INSERT INTO lead_events(lead_id,kind,text,created_by,created_at) VALUES(?,?,?,?,?)')
+      .run(id,kind,text,user.login,stamp);
+    db.prepare('UPDATE leads SET updated_by=?,updated_at=? WHERE id=?').run(user.login,stamp,id);
+    audit(user.login,'create','lead_event',id,`Активность по продаже «${lead.title}»: ${kind} — ${text}`);
+    return send(res,201,{ ok:true });
+  }
+  lm = p.match(/^\/api\/leads\/(\d+)$/);
   if (lm && method === 'GET') {
     const lead = db.prepare('SELECT * FROM leads WHERE id=? AND deleted_at IS NULL').get(Number(lm[1]));
     if (!lead) return send(res,404,{ error:'Продажа не найдена' });
