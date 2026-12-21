@@ -9,6 +9,8 @@ const styles = fs.readFileSync(require.resolve('../public/styles.css'), 'utf8');
 // Header layout must use explicit semantic groups, not fragile child positions.
 assert.match(app, /class="brand-lockup"[\s\S]{0,500}class="brand-copy"/,
   'логотип и название собраны в отдельный бренд-блок');
+assert.match(app, /<button type="button" class="user-chip" id="profile-btn"/,
+  'профиль использует нативную кнопку');
 assert.match(app, /class="top-meta"[\s\S]{0,500}id="profile-btn"/,
   'профиль пользователя отделён от управляющих кнопок');
 assert.match(app, /class="top-actions"[\s\S]{0,500}id="push-ui"[\s\S]{0,200}id="logout"/,
@@ -88,6 +90,7 @@ assert.doesNotMatch(objectView, /data-stage-quick|data-drop-stage|draggable=/,
   'в объектной воронке нет двух параллельных способов менять стадию');
 assert.doesNotMatch(app, /id="d-service"|data-c-service|data-c-edit=|data-c-del=|id="new-deal"/,
   'удалены дублирующие быстрые кнопки изменения услуги, клиента и создания объекта');
+assert.match(app, /id="lead-event-add"/, 'в истории продажи можно фиксировать звонки, встречи и комментарии');
 assert.match(app, /id="cc-new-sale"/, 'новая продажа создаётся из единой карточки клиента');
 assert.match(app, /id="cc-edit"/, 'редактирование клиента доступно в его карточке');
 assert.match(app, /id="cc-delete"/, 'удаление клиента доступно в его карточке');
