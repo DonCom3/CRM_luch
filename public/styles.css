@@ -1495,3 +1495,16 @@ header.top .top-actions #push-ui button{max-width:100%}
   }
   #view > .list.glass > .client-row > .client-open{justify-self:start}
 }
+
+
+/* Analytics: long object names and attention signals must wrap inside their panels. */
+#view .j-signal{
+  min-width:0;max-width:100%;overflow-wrap:anywhere;word-break:break-word;
+}
+#view .j-panel .row > span,
+#view .j-panel .row > b{
+  min-width:0;max-width:100%;overflow-wrap:anywhere;word-break:break-word;
+}
+#view .j-bar-row > *{
+  min-width:0;max-width:100%;overflow-wrap:anywhere;
+}
