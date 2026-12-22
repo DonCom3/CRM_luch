@@ -88,6 +88,9 @@ async function login(who, loginName, initialPw) {
     r = await req('admin', `/api/deals/${dealId}/messages?after=0`);
     assert(r.data.receipt_updates[0].read_count === 1,
       'после открытия чата отправитель получает статус «прочитано»');
+    r = await req('mgr', '/api/chats');
+    assert(r.data.chats[0].unread === 0 && r.data.chats[0].pending_reply === 1,
+      'прочтение снимает непрочитанное, но не убирает необходимость ответа');
     assert(r.data.chats[0].last_message.login === 'KVV123'
       && r.data.chats[0].last_message.text.includes('аванс'), 'последнее сообщение в списке верное');
 
