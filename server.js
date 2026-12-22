@@ -746,6 +746,13 @@ function canManageClient(user, client) {
     .some(l => l.created_by === user.login);
   return hasDeal || hasLead;
 }
+function isTaskParticipant(taskId, login) { return !!db.prepare('SELECT 1 FROM task_participants WHERE task_id=? AND login=?').get(taskId,login); }
+function canAccessTask(user, task) {
+  if (user.role==='admin' || task.created_by===user.login || isTaskParticipant(task.id,user.login)) return true;
+  if (!task.deal_id) return false;
+  const deal=db.prepare('SELECT * FROM deals WHERE id=? AND deleted_at IS NULL').get(task.deal_id);
+  return !!deal && canAccessDeal(user,deal);
+}
 function state(user) {
   const allDeals = db.prepare('SELECT * FROM deals WHERE deleted_at IS NULL ORDER BY updated_at DESC').all();
   const deals = user.role === 'admin' ? allDeals : allDeals.filter(d => canAccessDeal(user, d));
@@ -755,7 +762,7 @@ function state(user) {
   const clients = db.prepare('SELECT * FROM clients WHERE deleted_at IS NULL ORDER BY name').all()
     .filter(c => user.role === 'admin' || c.created_by === user.login || deals.some(d => d.client_id === c.id) || leads.some(l => l.client_id === c.id));
   const tasks = db.prepare('SELECT * FROM tasks WHERE deleted_at IS NULL ORDER BY done, due_date').all()
-    .filter(t => user.role === 'admin' || t.created_by === user.login || (t.deal_id && visibleDealIds.has(t.deal_id)));
+    .filter(t => canAccessTask(user,t));
   const files = db.prepare('SELECT id,deal_id,stage,filename,mime,size,uploaded_by,created_at FROM deal_files WHERE deleted_at IS NULL ORDER BY created_at').all()
     .filter(f => visibleDealIds.has(f.deal_id));
   return {
@@ -2006,8 +2013,9 @@ async function api(req, res, url) {
     const id = Number(m[1]);
     const cur = db.prepare('SELECT * FROM tasks WHERE id=? AND deleted_at IS NULL').get(id);
     if (!cur) return send(res, 404, { error: 'Задача не найдена' });
-    if (user.role !== 'admin' && cur.created_by !== user.login)
-      return send(res, 403, { error: 'Задачу может изменять только её автор или администратор' });
+    const isTaskMember=isTaskParticipant(id,user.login);
+    if (user.role !== 'admin' && cur.created_by !== user.login && !isTaskMember)
+      return send(res, 403, { error: 'Нет доступа к этой задаче' });
     const linkedDealForTask = cur.deal_id
       ? db.prepare('SELECT * FROM deals WHERE id=? AND deleted_at IS NULL').get(cur.deal_id) : null;
     if (linkedDealForTask && linkedDealForTask.stage === 'done')
@@ -2018,6 +2026,8 @@ async function api(req, res, url) {
       return send(res, 200, { ok: true });
     }
     const b = await readBody(req);
+    if (isTaskMember && user.role !== 'admin' && cur.created_by !== user.login && (b.title !== undefined || b.due_date !== undefined))
+      return send(res,403,{error:'Участник чата может отмечать выполнение задачи; название и срок меняет автор или администратор'});
     const next = { title: str(b.title,300) || cur.title,
       due_date: b.due_date !== undefined ? str(b.due_date,32) : cur.due_date,
       done: b.done !== undefined ? (b.done ? 1 : 0) : cur.done };
