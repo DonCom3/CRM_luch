@@ -143,6 +143,15 @@ assert.match(styles, /@media\(max-width:760px\)[\s\S]{0,180}#view \.grid2,#view 
   'формы переходят в одну колонку на узком экране');
 
 
+assert.match(styles, /#view > \.list\.glass > \.row > div:first-child\{[\s\S]{0,180}min-width:0!important[\s\S]{0,180}overflow-wrap:anywhere/,
+  'строки клиентов не раздвигают карточку длинными названиями и контактами');
+assert.match(styles, /@media\(max-width:900px\)[\s\S]*?#view > \.list\.glass > \.row\{[\s\S]{0,180}display:grid/,
+  'список клиентов перестраивается в мобильную сетку');
+assert.match(styles, /@media\(max-width:560px\)[\s\S]*?#view > \.toolbar #c-q\{[\s\S]{0,100}min-width:0!important/,
+  'поиск клиентов не создаёт горизонтальное переполнение на телефоне');
+assert.match(styles, /#view > \.list\.glass > \.row > button\{[\s\S]{0,160}max-width:100%/,
+  'кнопки действий клиента остаются внутри карточки');
+
 const animStart = app.indexOf('function formatAnimatedNumber(');
 const animEnd = app.indexOf('\nfunction animSwitchHtml()', animStart);
 assert.notEqual(animStart, -1, 'форматирование анимируемых значений выделено в функцию');
