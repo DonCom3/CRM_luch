@@ -1422,11 +1422,18 @@ async function viewSupply(force = false) {
 
 function viewClients() {
   const q=clientQuery.toLowerCase(), list=S.clients.filter(c=>!q||[c.name,c.contact,c.phone,c.email].join(' ').toLowerCase().includes(q));
-  $('#view').innerHTML=`<div class="section-intro"><div><h2>Клиенты</h2><p>Создайте карточку заказчика один раз. Все обращения, продажи и заключённые объекты будут связаны с ней.</p></div><button class="primary" id="new-client">+ Новый клиент</button></div>
-    <div class="toolbar"><input id="c-q" placeholder="Поиск по названию, контакту, телефону…" value="${esc(clientQuery)}" style="min-width:280px"></div>
-    <div class="list glass">${list.map(c=>{const ls=(S.leads||[]).filter(l=>l.client_id===c.id),ds=S.deals.filter(d=>d.client_id===c.id);return `<button type="button" class="row client-row" data-c-open="${c.id}">
+  $('#view').innerHTML=`<section class="clients-page">
+    <div class="clients-header">
+      <div class="clients-heading"><h2>Клиенты</h2><p>Единая база заказчиков, продаж и объектов компании.</p></div>
+      <button class="primary clients-add" id="new-client">+ Новый клиент</button>
+    </div>
+    <div class="toolbar clients-tools">
+      <input id="c-q" type="search" aria-label="Поиск клиентов" placeholder="Найти клиента по названию, контакту или телефону" value="${esc(clientQuery)}">
+    </div>
+    <div class="list glass clients-list">${list.map(c=>{const ls=(S.leads||[]).filter(l=>l.client_id===c.id),ds=S.deals.filter(d=>d.client_id===c.id);return `<button type="button" class="row client-row" data-c-open="${c.id}">
       <span class="client-main"><b>${esc(c.name)}</b><span class="muted">${esc(c.contact)} · ${esc(c.phone)} · ${esc(c.email)}</span>${c.note?`<span class="muted">${esc(c.note)}</span>`:''}</span>
-      <span class="client-counts"><span>${ls.length} продаж</span><span>${ds.length} объектов</span></span><span class="client-open">Открыть карточку →</span></button>`;}).join('')||'<div class="muted">Клиентов пока нет</div>'}</div>`;
+      <span class="client-counts"><span>${ls.length} продаж</span><span>${ds.length} объектов</span></span><span class="client-open">Открыть <span aria-hidden="true">→</span></span></button>`;}).join('')||'<div class="clients-empty"><b>Клиентов пока нет</b><span>Добавьте первого заказчика, чтобы вести его продажи и объекты в одном месте.</span></div>'}</div>
+  </section>`;
   $('#new-client').onclick=()=>clientForm();
   $('#c-q').oninput=e=>{clientQuery=e.target.value;const pos=e.target.selectionStart;viewClients();const input=$('#c-q');input.focus();input.setSelectionRange(pos,pos);};
   document.querySelectorAll('[data-c-open]').forEach(b=>b.onclick=()=>clientCard(S.clients.find(c=>c.id===Number(b.dataset.cOpen))));
