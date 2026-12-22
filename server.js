@@ -661,9 +661,58 @@ function chatsList(user) {
     ((b.unread > 0) - (a.unread > 0)) ||
     String(b.last_message?.created_at || '').localeCompare(String(a.last_message?.created_at || '')) ||
     String(b.updated_at || '').localeCompare(String(a.updated_at || '')));
+  const extra=chatThreadsList(user).chats;
+  chats.push(...extra);
+  chats.sort((a,b)=>((b.unread>0)-(a.unread>0)) || String(b.last_message?.created_at||'').localeCompare(String(a.last_message?.created_at||'')) || String(b.updated_at||'').localeCompare(String(a.updated_at||'')));
   return { chats, total_unread: chats.reduce((s, c) => s + c.unread, 0),
     total_pending_reply: chats.reduce((s, c) => s + c.pending_reply, 0) };
 }
+
+function threadMembers(threadId) {
+  return db.prepare('SELECT login,added_by,created_at FROM chat_thread_members WHERE thread_id=? ORDER BY created_at,login').all(threadId);
+}
+function canAccessThread(user,threadId) {
+  return user.role==='admin' || !!db.prepare('SELECT 1 FROM chat_thread_members WHERE thread_id=? AND login=?').get(threadId,user.login);
+}
+function threadUnread(user,threadId) {
+  const r=db.prepare('SELECT last_read_message_id FROM chat_thread_reads WHERE thread_id=? AND login=?').get(threadId,user.login);
+  return db.prepare('SELECT COUNT(*) AS n FROM chat_thread_messages WHERE thread_id=? AND deleted_at IS NULL AND id>? AND login<>?')
+    .get(threadId,r?r.last_read_message_id:0,user.login).n;
+}
+function threadPendingReply(user,threadId) {
+  const last=db.prepare('SELECT COALESCE(MAX(id),0) AS n FROM chat_thread_messages WHERE thread_id=? AND deleted_at IS NULL AND login=?')
+    .get(threadId,user.login).n;
+  return db.prepare('SELECT COUNT(*) AS n FROM chat_thread_messages WHERE thread_id=? AND deleted_at IS NULL AND id>? AND login<>?')
+    .get(threadId,last,user.login).n;
+}
+function threadReceiptSummary(threadId,messageId,sender) {
+  const members=threadMembers(threadId).map(x=>x.login).filter(x=>x!==sender);
+  if(!members.length)return {delivered_count:0,read_count:0,recipient_count:0};
+  const marks=members.map(()=>'?').join(',');
+  const delivered=db.prepare('SELECT login,last_delivered_message_id FROM chat_thread_deliveries WHERE thread_id=? AND login IN ('+marks+')').all(threadId,...members);
+  const read=db.prepare('SELECT login,last_read_message_id FROM chat_thread_reads WHERE thread_id=? AND login IN ('+marks+')').all(threadId,...members);
+  return {delivered_count:delivered.filter(x=>x.last_delivered_message_id>=messageId).length,
+    read_count:read.filter(x=>x.last_read_message_id>=messageId).length,recipient_count:members.length};
+}
+function chatThreadsList(user) {
+  const rows=db.prepare('SELECT t.*,task.title AS task_title,task.due_date FROM chat_threads t LEFT JOIN tasks task ON task.id=t.task_id WHERE t.deleted_at IS NULL ORDER BY t.updated_at DESC')
+    .all().filter(t=>canAccessThread(user,t.id));
+  const chats=rows.map(t=>{
+    const members=threadMembers(t.id).map(x=>x.login);
+    const last=db.prepare('SELECT m.id,m.login,m.text,m.created_at,m.file_id,f.filename AS file_name,f.size AS file_size FROM chat_thread_messages m LEFT JOIN chat_thread_files f ON f.id=m.file_id AND f.deleted_at IS NULL WHERE m.thread_id=? AND m.deleted_at IS NULL ORDER BY m.id DESC LIMIT 1').get(t.id);
+    const title=t.kind==='task'?(t.task_title||t.title):members.filter(x=>x!==user.login).join(', ');
+    return {kind:'thread',chat_key:'thread:'+t.id,thread_id:t.id,thread_kind:t.kind,title,
+      task_id:t.task_id||null,due_date:t.due_date||'',created_by:t.created_by,updated_at:t.updated_at,
+      participants:members,can_manage_participants:false,unread:threadUnread(user,t.id),
+      pending_reply:threadPendingReply(user,t.id),
+      last_message:last?{id:last.id,login:last.login,text:(last.text||'').slice(0,200),file_id:last.file_id,
+        file_name:last.file_name||'',file_size:last.file_size||0,created_at:last.created_at,
+        ...(last.login===user.login?threadReceiptSummary(t.id,last.id,user.login):{})}:null};
+  });
+  return {chats,total_unread:chats.reduce((n,c)=>n+c.unread,0),
+    total_pending_reply:chats.reduce((n,c)=>n+c.pending_reply,0)};
+}
+
 /* ---------- пуш-уведомления: получатели событий ---------- */
 const adminLogins = () => db.prepare("SELECT login FROM users WHERE role='admin' AND disabled=0").all().map(x => x.login);
 /* Сообщение/стадия по сделке: участники + создатель + admin, кроме автора */
