@@ -7,6 +7,11 @@ const app = fs.readFileSync(require.resolve('../public/app.js'), 'utf8');
 const styles = fs.readFileSync(require.resolve('../public/styles.css'), 'utf8');
 const server = fs.readFileSync(require.resolve('../server.js'), 'utf8');
 
+assert.match(app, /done:'Сдан заказчику'/, 'стадия завершённого объекта называется «Сдан заказчику» в интерфейсе');
+assert.match(server, /done:'Сдан заказчику'/, 'сервер возвращает корректное название стадии завершения объекта');
+assert.match(app, /конверсия в сдачу объектов/, 'аналитика использует нейтральное название сдачи объектов');
+assert.doesNotMatch(app + server, /Сдан в МЧС|конверсия в сдачу МЧС/, 'устаревшая формулировка о сдаче МЧС удалена из CRM');
+
 // Header layout must use explicit semantic groups, not fragile child positions.
 assert.match(app, /class="brand-lockup"[\s\S]{0,500}class="brand-copy"/,
   'логотип и название собраны в отдельный бренд-блок');
