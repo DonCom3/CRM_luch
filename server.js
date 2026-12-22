@@ -1279,13 +1279,13 @@ async function api(req, res, url) {
     if(!rows.length)return send(res,400,{error:'В файле нет строк для импорта'});
     if(rows.length>3000)return send(res,400,{error:'За один импорт можно загрузить не более 3000 строк'});
     const old=db.prepare('SELECT name,phone,email FROM clients WHERE deleted_at IS NULL').all();
-    const phones=new Set(old.map(x=>String(x.phone||'').replace(/\\D/g,'')).filter(Boolean)), emails=new Set(old.map(x=>String(x.email||'').trim().toLowerCase()).filter(Boolean)), names=new Set(old.map(x=>String(x.name||'').trim().toLowerCase()).filter(Boolean));
+    const phones=new Set(old.map(x=>String(x.phone||'').replace(/\D/g,'')).filter(Boolean)), emails=new Set(old.map(x=>String(x.email||'').trim().toLowerCase()).filter(Boolean)), names=new Set(old.map(x=>String(x.name||'').trim().toLowerCase()).filter(Boolean));
     let created=0,duplicates=0,invalid=0; const stamp=now();
     const ins=db.prepare('INSERT INTO clients(name,contact,phone,email,note,created_by,updated_by,created_at,updated_at,shared) VALUES(?,?,?,?,?,?,?,?,?,1)');
     db.exec('BEGIN IMMEDIATE'); try {
       for(const row of rows){if(!row||typeof row!=='object'){invalid++;continue;} const name=str(row.name,200); if(name.length<2){invalid++;continue;}
-        const contact=str(row.contact,100),raw=str(row.phone,40).replace(/[^0-9+()\\s-]/g,''),phone=raw?(normalizePhone(raw)||raw):'',pk=phone.replace(/\\D/g,''),email=str(row.email,100).toLowerCase();
-        if(email&&!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$/.test(email)){invalid++;continue;} const nk=name.toLowerCase();
+        const contact=str(row.contact,100),raw=str(row.phone,40).replace(/[^0-9+()\s-]/g,''),phone=raw?(normalizePhone(raw)||raw):'',pk=phone.replace(/\D/g,''),email=str(row.email,100).toLowerCase();
+        if(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)){invalid++;continue;} const nk=name.toLowerCase();
         if((pk&&phones.has(pk))||(email&&emails.has(email))||(!pk&&!email&&names.has(nk))){duplicates++;continue;}
         ins.run(name,contact,phone,email,str(row.note,2000),user.login,user.login,stamp,stamp);created++;if(pk)phones.add(pk);if(email)emails.add(email);names.add(nk);
       } db.exec('COMMIT');
