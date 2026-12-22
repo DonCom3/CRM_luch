@@ -143,6 +143,35 @@ assert.match(styles, /@media\(max-width:760px\)[\s\S]{0,180}#view \.grid2,#view 
   'формы переходят в одну колонку на узком экране');
 
 
+assert.match(app, /class="row client-row" data-c-open=/,
+  'тестируется фактическая разметка клиента: кликабельная строка-кнопка');
+assert.match(app, /class="client-main"/, 'основные данные клиента имеют отдельный контейнер');
+assert.match(app, /class="client-counts"/, 'счётчики клиента имеют отдельный контейнер');
+assert.match(app, /class="client-open"/, 'ссылка открытия карточки клиента имеет отдельный элемент');
+assert.match(app, /radar\.map\(r =>[\s\S]{0,450}class="row"/,
+  'радар сроков использует адаптивные строки аналитики');
+assert.match(styles, /#view \.j-signal\{[\s\S]{0,180}overflow-wrap:anywhere/,
+  'длинные сигналы аналитики переносятся внутри панели');
+assert.match(styles, /#view \.j-panel \.row > span,[\s\S]{0,220}overflow-wrap:anywhere/,
+  'длинные названия объектов в радаре переносятся без обрезания');
+assert.match(styles, /#view \.j-bar-row > \*\{[\s\S]{0,120}overflow-wrap:anywhere/,
+  'подписи услуг не выталкивают диаграмму за границы панели');
+
+assert.match(styles, /#view > \.list\.glass > \.client-row\{[\s\S]{0,180}grid-template-columns:minmax\(0,1fr\) auto auto/,
+  'desktop-строка клиента использует сетку по реальным дочерним элементам');
+assert.match(styles, /#view > \.list\.glass > \.client-row > \.client-main > b\{[\s\S]{0,180}overflow-wrap:anywhere/,
+  'длинное название клиента переносится внутри реального span.client-main');
+assert.match(styles, /#view > \.list\.glass > \.client-row > \.client-counts\{/,
+  'счётчики размещаются по фактическому классу client-counts');
+assert.match(styles, /@media\(max-width:900px\)[\s\S]*?#view > \.list\.glass > \.client-row\{[\s\S]{0,180}grid-template-columns:minmax\(0,1fr\) auto/,
+  'список клиентов перестраивается в мобильную сетку');
+assert.match(styles, /@media\(max-width:560px\)[\s\S]*?#view > \.list\.glass > \.client-row\{[\s\S]{0,180}grid-template-columns:minmax\(0,1fr\)/,
+  'на узком телефоне содержимое карточки клиента располагается в одну колонку');
+assert.match(styles, /@media\(max-width:560px\)[\s\S]*?#view > \.toolbar #c-q\{[\s\S]{0,100}min-width:0!important/,
+  'поиск клиентов не создаёт горизонтальное переполнение на телефоне');
+assert.doesNotMatch(styles, /#view > \.list\.glass > \.row > div:first-child|#view > \.list\.glass > \.row > button/,
+  'нет CSS-селекторов, которые обращаются к отсутствующим div/button внутри client-row');
+
 const animStart = app.indexOf('function formatAnimatedNumber(');
 const animEnd = app.indexOf('\nfunction animSwitchHtml()', animStart);
 assert.notEqual(animStart, -1, 'форматирование анимируемых значений выделено в функцию');

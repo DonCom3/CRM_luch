@@ -185,6 +185,25 @@ function assert(cond, msg) { if (!cond) throw new Error('FAIL: ' + msg); console
     assert(r.data.deals.find(d => d.id === toId).to_pending === false, 'после отметки ТО сигнал снят');
     r = await req('/api/tasks/' + taskId, { method: 'DELETE' });
     assert(r.status === 200, 'задача мягко удалена');
+    r = await req('/api/deals', { method: 'POST', body: { title: 'Объект — полный цикл сдачи',
+      client_id: clientId, service: 'Монтаж', stage: 'work', amount: 75000, contract_amount: 75000 } });
+    assert(r.status === 201, 'объект полного цикла создан'); const closeDealId = r.data.id;
+    r = await req('/api/tasks', { method: 'POST', body: { title: 'Завершить монтаж перед сдачей', deal_id: closeDealId } });
+    assert(r.status === 201, 'к объекту полного цикла добавлена задача'); const closeTaskId = r.data.id;
+    r = await req('/api/deals/' + closeDealId, { method: 'PUT', body: { stage: 'done' } });
+    assert(r.status === 409, 'сдача объекта с незавершёнными задачами запрещена');
+    r = await req('/api/tasks/' + closeTaskId, { method: 'PUT', body: { done: true } });
+    assert(r.status === 200, 'менеджер завершил задачу перед сдачей объекта');
+    r = await req('/api/deals/' + closeDealId, { method: 'PUT', body: { stage: 'done' } });
+    assert(r.status === 200, 'объект передан в завершённую стадию');
+    r = await req('/api/state');
+    const closedDeal = r.data.deals.find(d => d.id === closeDealId);
+    assert(closedDeal && closedDeal.stage === 'done' && closedDeal.financials?.actual_snapshot,
+      'при сдаче объекта зафиксирован снимок фактической прибыли');
+    r = await req('/api/deals/' + closeDealId, { method: 'PUT', body: { stage: 'work' } });
+    assert(r.status === 409, 'закрытый объект нельзя повторно открыть');
+    r = await req('/api/tasks/' + closeTaskId, { method: 'PUT', body: { title: 'Изменение после сдачи' } });
+    assert(r.status === 409, 'задачи закрытого объекта нельзя изменять после фиксации прибыли');
     r = await req('/api/audit');
     assert(r.data.scope === 'all' && r.data.rows.some(x => x.action === 'delete' && x.entity === 'task')
       && r.data.deleted.some(x => x.entity === 'task'), 'аудит admin видит удаление и удалённые записи');

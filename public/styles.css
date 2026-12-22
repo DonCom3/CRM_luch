@@ -1439,3 +1439,72 @@ header.top .top-actions #push-ui button{max-width:100%}
   #view .deal-tabs button{white-space:nowrap}
   #view .client-row{gap:7px;padding:10px}
 }
+
+
+/* Clients: match the actual button/span markup emitted by viewClients(). */
+#view > .list.glass > .client-row{
+  display:grid;grid-template-columns:minmax(0,1fr) auto auto;
+  align-items:start;gap:8px 12px;
+  min-width:0;width:100%;max-width:100%;
+  text-align:left;
+}
+#view > .list.glass > .client-row > .client-main{
+  display:flex;flex-direction:column;gap:3px;
+  grid-column:1;min-width:0;max-width:100%;
+  overflow-wrap:anywhere;word-break:break-word;
+}
+#view > .list.glass > .client-row > .client-main > b{
+  display:block;min-width:0;max-width:100%;
+  white-space:normal;overflow-wrap:anywhere;word-break:break-word;
+}
+#view > .list.glass > .client-row > .client-main > .muted{
+  min-width:0;max-width:100%;white-space:normal;
+  overflow-wrap:anywhere;word-break:break-word;
+}
+#view > .list.glass > .client-row > .client-counts{
+  display:flex;grid-column:2;flex-wrap:wrap;gap:5px 10px;
+  min-width:0;max-width:100%;white-space:normal;
+  overflow-wrap:anywhere;word-break:break-word;
+}
+#view > .list.glass > .client-row > .client-open{
+  grid-column:3;min-width:0;max-width:100%;
+  white-space:normal;overflow-wrap:anywhere;word-break:break-word;
+}
+@media(max-width:900px){
+  #view > .list.glass{min-width:0;max-width:100%;overflow:hidden;padding:10px}
+  #view > .list.glass > .client-row{
+    grid-template-columns:minmax(0,1fr) auto;
+    gap:8px;padding:12px 2px;
+  }
+  #view > .list.glass > .client-row > .client-main{grid-column:1/-1}
+  #view > .list.glass > .client-row > .client-counts{grid-column:1}
+  #view > .list.glass > .client-row > .client-open{grid-column:2;justify-self:end}
+}
+@media(max-width:560px){
+  #view > .toolbar{display:flex;flex-direction:column;align-items:stretch;min-width:0}
+  #view > .toolbar #new-client{width:100%;max-width:100%}
+  #view > .toolbar #c-q{width:100%!important;min-width:0!important;max-width:100%}
+  #view > .list.glass{padding:8px;border-radius:7px}
+  #view > .list.glass > .client-row{
+    grid-template-columns:minmax(0,1fr);gap:7px;padding:11px 2px;
+  }
+  #view > .list.glass > .client-row > .client-main,
+  #view > .list.glass > .client-row > .client-counts,
+  #view > .list.glass > .client-row > .client-open{
+    grid-column:1;justify-self:stretch;
+  }
+  #view > .list.glass > .client-row > .client-open{justify-self:start}
+}
+
+
+/* Analytics: long object names and attention signals must wrap inside their panels. */
+#view .j-signal{
+  min-width:0;max-width:100%;overflow-wrap:anywhere;word-break:break-word;
+}
+#view .j-panel .row > span,
+#view .j-panel .row > b{
+  min-width:0;max-width:100%;overflow-wrap:anywhere;word-break:break-word;
+}
+#view .j-bar-row > *{
+  min-width:0;max-width:100%;overflow-wrap:anywhere;
+}
