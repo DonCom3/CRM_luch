@@ -914,6 +914,7 @@ function validateClient(b, existing = {}) {
 async function api(req, res, url) {
   const p = url.pathname;
   const method = req.method;
+  let m;
   if (p === '/api/health') return send(res, 200, { ok: true });
   if (p === '/api/push/public-key' && method === 'GET')
     return send(res, 200, { public_key: push.publicKey });
@@ -1279,7 +1280,7 @@ async function api(req, res, url) {
       { title: 'Новый клиент', body: `«${c.name}» · добавил ${user.login}`, url: '/', tag: 'new-client' });
     return send(res, 201, { id: Number(r.lastInsertRowid) });
   }
-  let m = p.match(/^\/api\/clients\/(\d+)$/);
+  m = p.match(/^\/api\/clients\/(\d+)$/);
   if (m && (method === 'PUT' || method === 'DELETE')) {
     const id = Number(m[1]);
     const cur = db.prepare('SELECT * FROM clients WHERE id=? AND deleted_at IS NULL').get(id);
