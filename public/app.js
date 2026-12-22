@@ -1849,9 +1849,10 @@ function chatReceiptMarkup(receipt) {
   const read = Number(receipt?.read_count) || 0;
   const total = Number(receipt?.recipient_count) || 0;
   const fullyRead = total > 0 && read >= total;
-  const hasDelivery = delivered > 0;
-  const symbol = hasDelivery ? '✓✓' : '✓';
-  const state = fullyRead ? 'read' : hasDelivery ? 'delivered' : 'sent';
+  const fullyDelivered = total > 0 && delivered >= total;
+  const partiallyDelivered = delivered > 0 && !fullyDelivered;
+  const symbol = fullyDelivered || fullyRead ? '✓✓' : '✓';
+  const state = fullyRead ? 'read' : fullyDelivered ? 'delivered' : partiallyDelivered ? 'partial' : 'sent';
   const title = total
     ? `Доставлено: ${delivered} из ${total}. Прочитано: ${read} из ${total}`
     : 'Отправлено';
