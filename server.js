@@ -604,17 +604,24 @@ function chatRecipients(deal) {
       (SELECT login FROM deal_participants WHERE deal_id=?)) ORDER BY id`)
     .all(deal.created_by, deal.id).map(x => x.login);
 }
-function messageReceiptSummary(deal, messageId, senderLogin) {
+function messageReceiptSummaries(deal, messages, senderLogin) {
   const recipients = chatRecipients(deal).filter(login => login !== senderLogin);
-  if (!recipients.length) return { delivered_count: 0, read_count: 0, recipient_count: 0 };
+  if (!recipients.length) return messages.map(() => ({
+    delivered_count: 0, read_count: 0, recipient_count: 0
+  }));
   const marks = recipients.map(() => '?').join(',');
-  const delivered = db.prepare(`SELECT COUNT(*) AS n FROM deal_deliveries
-    WHERE deal_id=? AND last_delivered_message_id>=? AND login IN (${marks})`)
-    .get(deal.id, messageId, ...recipients).n;
-  const read = db.prepare(`SELECT COUNT(*) AS n FROM deal_reads
-    WHERE deal_id=? AND last_read_message_id>=? AND login IN (${marks})`)
-    .get(deal.id, messageId, ...recipients).n;
-  return { delivered_count: delivered, read_count: read, recipient_count: recipients.length };
+  const deliveredRows = db.prepare(`SELECT login,last_delivered_message_id FROM deal_deliveries
+    WHERE deal_id=? AND login IN (${marks})`).all(deal.id, ...recipients);
+  const readRows = db.prepare(`SELECT login,last_read_message_id FROM deal_reads
+    WHERE deal_id=? AND login IN (${marks})`).all(deal.id, ...recipients);
+  return messages.map(message => ({
+    delivered_count: deliveredRows.filter(x => x.last_delivered_message_id >= message.id).length,
+    read_count: readRows.filter(x => x.last_read_message_id >= message.id).length,
+    recipient_count: recipients.length
+  }));
+}
+function messageReceiptSummary(deal, messageId, senderLogin) {
+  return messageReceiptSummaries(deal, [{ id: messageId }], senderLogin)[0];
 }
 /* Вкладка «Чаты»: все доступные пользователю чаты объектов с последним
    сообщением и непрочитанными. Тот же доступ, что у чата сделки:
@@ -1400,9 +1407,8 @@ async function api(req, res, url) {
       }
       const receiptRows = db.prepare(`SELECT id FROM deal_messages
         WHERE deal_id=? AND login=? AND deleted_at IS NULL ORDER BY id DESC LIMIT 1000`).all(id, user.login);
-      const receipt_updates = receiptRows.map(msg => ({
-        id: msg.id, ...messageReceiptSummary(deal, msg.id, user.login)
-      }));
+      const receiptSummaries = messageReceiptSummaries(deal, receiptRows, user.login);
+      const receipt_updates = receiptRows.map((msg, i) => ({ id: msg.id, ...receiptSummaries[i] }));
       return send(res, 200, { messages: rows, receipt_updates, participants: participantsOf(id),
         can_manage_participants: canManageParticipants(user, deal) });
     }
