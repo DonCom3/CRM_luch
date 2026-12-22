@@ -1041,7 +1041,7 @@ async function api(req, res, url) {
     if(!canAccessThread(user,id))return send(res,403,{error:'Нет доступа к этому чату'});
     if(method==='GET'){
       const after=Number(url.searchParams.get('after')||0);
-      const rows=db.prepare('SELECT m.id,m.login,m.text,m.created_at,m.file_id,f.filename AS file_name,f.size AS file_size FROM chat_thread_messages m LEFT JOIN chat_thread_files f ON f.id=m.file_id AND f.deleted_at IS NULL WHERE m.thread_id=? AND m.deleted_at IS NULL AND m.id>? ORDER BY m.id ASC LIMIT 1000').all(id,after);
+      const rows=db.prepare('SELECT m.id,m.login,m.text,m.created_at,m.file_id,m.file_id AS thread_file_id,f.filename AS file_name,f.size AS file_size FROM chat_thread_messages m LEFT JOIN chat_thread_files f ON f.id=m.file_id AND f.deleted_at IS NULL WHERE m.thread_id=? AND m.deleted_at IS NULL AND m.id>? ORDER BY m.id ASC LIMIT 1000').all(id,after);
       if(rows.length)db.prepare('INSERT INTO chat_thread_deliveries(thread_id,login,last_delivered_message_id,delivered_at) VALUES(?,?,?,?) ON CONFLICT(thread_id,login) DO UPDATE SET last_delivered_message_id=MAX(chat_thread_deliveries.last_delivered_message_id,excluded.last_delivered_message_id),delivered_at=excluded.delivered_at')
         .run(id,user.login,rows[rows.length-1].id,now());
       const own=db.prepare('SELECT id FROM chat_thread_messages WHERE thread_id=? AND login=? AND deleted_at IS NULL ORDER BY id DESC LIMIT 1000').all(id,user.login);
