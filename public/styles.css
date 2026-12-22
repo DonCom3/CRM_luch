@@ -308,6 +308,7 @@ td,th{padding:8px 6px;border-bottom:1px solid var(--line);text-align:left;vertic
 .chat-receipt,.chat-preview-receipt{font-size:12px;font-weight:800;letter-spacing:-2px;
   white-space:nowrap;line-height:1;color:#87919e}
 .chat-receipt.delivered,.chat-preview-receipt.delivered{color:#aab3bd}
+.chat-receipt.partial,.chat-preview-receipt.partial{color:var(--accent)}
 .chat-receipt.read,.chat-preview-receipt.read{color:#39a7ff}
 .chat-receipt.sent,.chat-preview-receipt.sent{color:#87919e}
 .chat-reply-badge{display:inline-flex;align-items:center;justify-content:center;
