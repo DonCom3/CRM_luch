@@ -1511,3 +1511,111 @@ header.top .top-actions #push-ui button{max-width:100%}
 #view .j-bar-row > *{
   min-width:0;max-width:100%;overflow-wrap:anywhere;
 }
+
+
+/* iPhone/mobile layout correction: object workflow and client directory. */
+@media (max-width: 760px) {
+  #view .object-kanban {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    overflow: visible;
+    padding: 0;
+  }
+  #view .object-kanban > .col {
+    display: none;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    margin: 0;
+    padding: 12px;
+  }
+  #view .object-kanban > .col.mobile-active {
+    display: block;
+  }
+  #view .object-kanban .object-card {
+    display: flex;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    padding: 12px;
+    gap: 5px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: left;
+  }
+  #view .object-kanban .object-card > * {
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+  #view .stage-chips {
+    display: flex;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    gap: 6px;
+    padding: 2px 0 12px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    flex-wrap: nowrap;
+    -webkit-overflow-scrolling: touch;
+  }
+  #view .stage-chips button {
+    flex: 0 0 auto;
+    min-height: 36px;
+    white-space: nowrap;
+  }
+  #view .legacy-deals,
+  #view .legacy-deals-list,
+  #view .legacy-deal {
+    min-width: 0;
+    max-width: 100%;
+  }
+  #view .legacy-deals-list { grid-template-columns: minmax(0, 1fr); }
+  #view .legacy-deal { width: 100%; white-space: normal; overflow-wrap: anywhere; }
+  #view .clients-page { width: 100%; min-width: 0; max-width: 100%; }
+  #view .clients-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; width: 100%; min-width: 0; }
+  #view .clients-heading { flex: 1 1 auto; min-width: 0; }
+  #view .clients-heading p { max-width: 100%; overflow-wrap: anywhere; }
+  #view .clients-add { flex: 0 0 auto; max-width: 44%; white-space: normal; padding: 0 9px; font-size: 12px; }
+  #view .clients-tools { width: 100%; min-width: 0; }
+  #view .clients-tools #c-q { flex: 1 1 100%; width: 100%; max-width: 100%; min-width: 0; }
+  #view .clients-list { width: 100%; min-width: 0; max-width: 100%; padding: 4px 10px; }
+  #view .clients-list > .client-row {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+    gap: 7px;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    padding: 12px 2px;
+    text-align: left;
+  }
+  #view .clients-list .client-main,
+  #view .clients-list .client-counts,
+  #view .clients-list .client-open {
+    display: flex;
+    align-self: stretch;
+    justify-self: auto;
+    min-width: 0;
+    max-width: 100%;
+    flex-wrap: wrap;
+    overflow-wrap: anywhere;
+  }
+  #view .clients-list .client-main { flex-direction: column; gap: 4px; }
+  #view .clients-list .client-main > * { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+  #view .clients-list .client-counts { flex-direction: row; gap: 6px; }
+  #view .clients-list .client-counts > span { white-space: normal; }
+  #view .clients-list .client-open { display: block; }
+}
+
+@media (max-width: 420px) {
+  #view .clients-header { gap: 6px; }
+  #view .clients-heading h2 { font-size: 18px; }
+  #view .clients-add { min-height: 36px; height: auto; min-width: 0; }
+  #view .object-kanban > .col { padding: 10px; }
+}

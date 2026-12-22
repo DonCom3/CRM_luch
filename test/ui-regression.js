@@ -220,3 +220,14 @@ assert.match(styles, /@media\(max-width:560px\)[\s\S]*?#view \.toolbar\.clients-
   'поиск не растягивается правилами общего мобильного тулбара');
 assert.match(styles, /#view \.clients-list \.client-counts>span\{[\s\S]{0,240}border-radius:5px/,
   'счётчики клиентов оформлены компактными метками');
+
+
+/* iPhone viewport: object cards and client rows must use a single-column bounded layout. */
+assert.match(styles, /@media \(max-width: 760px\)[\s\S]*?#view \.object-kanban > \.col\.mobile-active\s*\{\s*display: block/s,
+  'на мобильном экране отображается только выбранная колонка объектов');
+assert.match(styles, /#view \.object-kanban \.object-card\s*\{[\s\S]*?width: 100%;[\s\S]*?overflow-wrap: anywhere/s,
+  'карточка объекта ограничена шириной мобильного контейнера');
+assert.match(styles, /#view \.clients-list > \.client-row\s*\{[\s\S]*?display: flex;[\s\S]*?flex-direction: column;[\s\S]*?width: 100%/s,
+  'строка клиента на мобильном экране складывается в одну колонку');
+assert.match(styles, /#view \.clients-tools #c-q\s*\{[\s\S]*?max-width: 100%;[\s\S]*?min-width: 0/s,
+  'поиск клиентов не выходит за ширину экрана');
