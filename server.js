@@ -181,7 +181,7 @@ for (const col of ['contract_date','contract_end_date','to_done_month'])
 const STAGES = ['new','survey','proposal','contract','work','done','refusal'];
 const OBJECT_STAGES = ['contract','work','done','refusal'];
 const STAGE_LABELS = { new:'Новая заявка', survey:'Обследование', proposal:'КП и смета',
-  contract:'Договор', work:'Работы', done:'Сдан в МЧС', refusal:'Отказ' };
+  contract:'Договор', work:'Работы', done:'Сдан заказчику', refusal:'Отказ' };
 const SALES_STAGES = ['first_contact','contacted','needs','meeting','proposal','negotiation','won','lost'];
 const SALES_STAGE_LABELS = {
   first_contact:'Первое касание', contacted:'Контакт установлен',
