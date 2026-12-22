@@ -672,7 +672,7 @@ function threadMembers(threadId) {
   return db.prepare('SELECT login,added_by,created_at FROM chat_thread_members WHERE thread_id=? ORDER BY created_at,login').all(threadId);
 }
 function canAccessThread(user,threadId) {
-  return user.role==='admin' || !!db.prepare('SELECT 1 FROM chat_thread_members WHERE thread_id=? AND login=?').get(threadId,user.login);
+  return !!db.prepare('SELECT 1 FROM chat_thread_members WHERE thread_id=? AND login=?').get(threadId,user.login);
 }
 function threadUnread(user,threadId) {
   const r=db.prepare('SELECT last_read_message_id FROM chat_thread_reads WHERE thread_id=? AND login=?').get(threadId,user.login);
@@ -2176,6 +2176,8 @@ async function api(req, res, url) {
     if (linkedDealForTask && linkedDealForTask.stage === 'done')
       return send(res, 409, { error: 'Задачи закрытого объекта нельзя изменять: фактическая прибыль уже зафиксирована' });
     if (method === 'DELETE') {
+      if (user.role !== 'admin' && cur.created_by !== user.login)
+        return send(res,403,{error:'Удалить задачу может только её автор или администратор'});
       db.prepare('UPDATE tasks SET deleted_at=?, updated_by=? WHERE id=?').run(now(), user.login, id);
       audit(user.login, 'delete', 'task', id, `Удалена задача «${cur.title}» (мягкое удаление)`);
       return send(res, 200, { ok: true });
