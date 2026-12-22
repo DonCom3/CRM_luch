@@ -27,7 +27,8 @@ async function login(who,name,initial){let r=await req(who,'/api/login',{method:
  assert(r.status===201,'участник отправляет сообщение в чате задачи');
  r=await req('admin','/api/chat-threads/'+threadId+'/messages?after=0');
  assert(r.status===200&&r.data.messages.length===1&&r.data.messages[0].text==='Начал подготовку КП','сообщение доступно второму участнику');
- assert(r.data.receipt_updates[0].delivered_count===1,'доставка сообщения фиксируется');
+ r=await req('mgr','/api/chat-threads/'+threadId+'/messages?after=0');
+ assert(r.data.receipt_updates[0].delivered_count===1,'отправитель видит отметку доставки');
  r=await req('admin','/api/chat-threads/'+threadId+'/read',{method:'POST',body:{last_read_message_id:r.data.messages[0].id}});
  assert(r.status===200,'прочтение фиксируется');
  r=await req('mgr','/api/chat-threads/'+threadId+'/messages?after=0');
