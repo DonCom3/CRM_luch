@@ -11,6 +11,9 @@ assert.match(app, /done:'Сдан заказчику'/, 'стадия завер
 assert.match(server, /done:'Сдан заказчику'/, 'сервер возвращает корректное название стадии завершения объекта');
 assert.match(app, /конверсия в сдачу объектов/, 'аналитика использует нейтральное название сдачи объектов');
 assert.doesNotMatch(app + server, /Сдан в МЧС|конверсия в сдачу МЧС/, 'устаревшая формулировка о сдаче МЧС удалена из CRM');
+assert.match(server, /const SERVICES = \['Проектирование','Монтаж','ТО','Аудит','Расчёт рисков и категорий','Документация для МЧС'\]/, 'СОУЭ не предлагается как отдельная услуга');
+assert.match(server, /UPDATE deals SET service='Монтаж' WHERE service='СОУЭ'/, 'старые объекты с услугой СОУЭ переводятся в монтаж');
+assert.match(server, /UPDATE leads SET service='Монтаж' WHERE service='СОУЭ'/, 'старые продажи с услугой СОУЭ переводятся в монтаж');
 
 // Excel client registry import regression checks.
 assert.ok(server.includes("p === '/api/clients/import'"), 'импорт клиентской базы доступен отдельным API-маршрутом');
