@@ -669,10 +669,12 @@ function chatsList(user) {
 }
 
 function threadMembers(threadId) {
-  return db.prepare('SELECT login,added_by,created_at FROM chat_thread_members WHERE thread_id=? ORDER BY created_at,login').all(threadId);
+  return db.prepare('SELECT m.login,m.added_by,m.created_at FROM chat_thread_members m JOIN users u ON u.login=m.login AND u.disabled=0 WHERE m.thread_id=? ORDER BY m.created_at,m.login').all(threadId);
 }
 function canAccessThread(user,threadId) {
-  return !!db.prepare('SELECT 1 FROM chat_thread_members WHERE thread_id=? AND login=?').get(threadId,user.login);
+  if(db.prepare('SELECT 1 FROM chat_thread_members WHERE thread_id=? AND login=?').get(threadId,user.login))return true;
+  const thread=db.prepare('SELECT kind FROM chat_threads WHERE id=? AND deleted_at IS NULL').get(threadId);
+  return user.role==='admin' && !!thread && thread.kind==='task';
 }
 function threadUnread(user,threadId) {
   const r=db.prepare('SELECT last_read_message_id FROM chat_thread_reads WHERE thread_id=? AND login=?').get(threadId,user.login);
