@@ -1607,3 +1607,52 @@ header.top .top-actions #push-ui button{max-width:100%}
   #view .clients-list{padding:4px 10px}
   #view .clients-list>.client-row{gap:7px;padding:12px 2px}
 }
+
+
+/* Client detail modal: stable field grid and aligned related records. */
+.modal.client-modal{width:min(760px,100%);min-width:0;max-width:100%;padding:22px}
+.client-card{display:flex;flex-direction:column;gap:16px;min-width:0;width:100%;max-width:100%}
+.client-card-head{display:flex;flex-direction:column;gap:3px;min-width:0;padding-bottom:12px;border-bottom:1px solid var(--line)}
+.client-card-head h2{margin:0;font-size:21px;line-height:1.3;overflow-wrap:anywhere}
+.client-card-head p{margin:0;color:var(--fg-muted);font-size:12px}
+.client-card-info{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 14px;min-width:0}
+.client-card-info-item{display:flex;flex-direction:column;gap:3px;min-width:0;padding:10px 12px;border:1px solid var(--line);border-radius:7px;background:var(--bg-elev-1)}
+.client-card-info-item span,.client-card-note>span{color:var(--fg-muted);font-size:11px;line-height:1.3}
+.client-card-info-item b{min-width:0;font-size:13px;font-weight:600;line-height:1.4;overflow-wrap:anywhere;word-break:break-word}
+.client-card-empty-info,.client-card-empty{padding:10px 12px;color:var(--fg-muted);font-size:13px}
+.client-card-note{display:flex;flex-direction:column;gap:4px;min-width:0;padding:10px 12px;border:1px solid var(--line);border-radius:7px;background:var(--bg-elev-1)}
+.client-card-note p{margin:0;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.client-card-section{display:flex;flex-direction:column;gap:8px;min-width:0}
+.client-card-section-head{display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:0}
+.client-card-section-head h3{margin:0;font-size:14px;line-height:1.35}
+.client-card-section-head>span{flex:0 0 auto;min-width:26px;padding:3px 8px;border:1px solid var(--line);border-radius:99px;background:var(--bg-elev-1);color:var(--fg-muted);font-size:11px;text-align:center}
+.client-card-totals{display:flex;flex-wrap:wrap;gap:8px 18px;min-width:0;color:var(--fg-muted);font-size:12px}
+.client-card-totals span{display:flex;flex-wrap:wrap;gap:5px}
+.client-card-totals b{color:var(--fg);font-variant-numeric:tabular-nums}
+.client-card-related-list{display:flex;flex-direction:column;min-width:0;width:100%;overflow:hidden;border:1px solid var(--line);border-radius:8px;background:var(--bg-elev-1)}
+.client-card-related{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px;width:100%;min-width:0;height:auto;min-height:56px;margin:0;padding:10px 12px;border:0;border-bottom:1px solid var(--line);border-radius:0;background:transparent;text-align:left;white-space:normal}
+.client-card-related:last-child{border-bottom:0}
+.client-card-related:hover{background:var(--bg-elev-2)}
+.client-card-related-main{display:flex;flex-direction:column;gap:3px;min-width:0}
+.client-card-related-main>b{min-width:0;font-size:13px;line-height:1.35;overflow-wrap:anywhere}
+.client-card-related-main small{min-width:0;color:var(--fg-muted);font-size:11px;line-height:1.4;overflow-wrap:anywhere;word-break:break-word}
+.client-card-related-amount{min-width:0;max-width:150px;font-size:13px;font-variant-numeric:tabular-nums;text-align:right;overflow-wrap:anywhere}
+.client-card-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding-top:12px;border-top:1px solid var(--line)}
+.client-card-actions button{min-width:0}
+@media(max-width:760px){
+  .modal-back:has(.modal.client-modal){padding:12px}
+  .modal.client-modal{padding:16px}
+  .client-card{gap:13px}
+  .client-card-head h2{font-size:19px}
+  .client-card-info{grid-template-columns:minmax(0,1fr);gap:8px}
+  .client-card-info-item{padding:9px 11px}
+  .client-card-related{grid-template-columns:minmax(0,1fr);gap:5px;padding:11px}
+  .client-card-related-amount{max-width:100%;text-align:left}
+  .client-card-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .client-card-actions button{width:100%;min-width:0;white-space:normal;padding:8px}
+}
+@media(max-width:380px){
+  .modal-back:has(.modal.client-modal){padding:8px}
+  .modal.client-modal{padding:13px}
+  .client-card-actions{grid-template-columns:minmax(0,1fr)}
+}
