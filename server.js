@@ -87,7 +87,16 @@ CREATE TABLE IF NOT EXISTS deal_deliveries(
   deal_id INTEGER NOT NULL REFERENCES deals(id), login TEXT NOT NULL,
   last_delivered_message_id INTEGER NOT NULL DEFAULT 0, delivered_at TEXT,
   PRIMARY KEY(deal_id, login));
+CREATE TABLE IF NOT EXISTS task_participants(task_id INTEGER NOT NULL REFERENCES tasks(id), login TEXT NOT NULL, added_by TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY(task_id,login));
+CREATE TABLE IF NOT EXISTS chat_threads(id INTEGER PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('direct','task')), title TEXT NOT NULL DEFAULT '', task_id INTEGER REFERENCES tasks(id), direct_key TEXT UNIQUE, created_by TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT);
+CREATE TABLE IF NOT EXISTS chat_thread_members(thread_id INTEGER NOT NULL REFERENCES chat_threads(id), login TEXT NOT NULL, added_by TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY(thread_id,login));
+CREATE TABLE IF NOT EXISTS chat_thread_files(id INTEGER PRIMARY KEY, thread_id INTEGER NOT NULL REFERENCES chat_threads(id), filename TEXT NOT NULL, mime TEXT DEFAULT '', size INTEGER NOT NULL DEFAULT 0, data BLOB NOT NULL, uploaded_by TEXT NOT NULL, created_at TEXT NOT NULL, deleted_at TEXT);
+CREATE TABLE IF NOT EXISTS chat_thread_messages(id INTEGER PRIMARY KEY, thread_id INTEGER NOT NULL REFERENCES chat_threads(id), login TEXT NOT NULL, text TEXT DEFAULT '', file_id INTEGER REFERENCES chat_thread_files(id), created_at TEXT NOT NULL, deleted_at TEXT);
+CREATE TABLE IF NOT EXISTS chat_thread_reads(thread_id INTEGER NOT NULL REFERENCES chat_threads(id), login TEXT NOT NULL, last_read_message_id INTEGER NOT NULL DEFAULT 0, read_at TEXT, PRIMARY KEY(thread_id,login));
+CREATE TABLE IF NOT EXISTS chat_thread_deliveries(thread_id INTEGER NOT NULL REFERENCES chat_threads(id), login TEXT NOT NULL, last_delivered_message_id INTEGER NOT NULL DEFAULT 0, delivered_at TEXT, PRIMARY KEY(thread_id,login));
 CREATE INDEX IF NOT EXISTS idx_deal_messages_chat ON deal_messages(deal_id, id, deleted_at);
+CREATE INDEX IF NOT EXISTS idx_thread_messages_chat ON chat_thread_messages(thread_id,id,deleted_at);
+CREATE INDEX IF NOT EXISTS idx_thread_members_login ON chat_thread_members(login,thread_id);
 CREATE TABLE IF NOT EXISTS suppliers(
   id INTEGER PRIMARY KEY, name TEXT NOT NULL, contact TEXT DEFAULT '',
   phone TEXT DEFAULT '', email TEXT DEFAULT '', note TEXT DEFAULT '',
