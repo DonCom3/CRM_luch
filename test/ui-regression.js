@@ -222,12 +222,36 @@ assert.match(styles, /#view \.clients-list \.client-counts>span\{[\s\S]{0,240}bo
   'счётчики клиентов оформлены компактными метками');
 
 
-/* iPhone viewport: object cards and client rows must use a single-column bounded layout. */
-assert.match(styles, /@media \(max-width: 760px\)[\s\S]*?#view \.object-kanban > \.col\.mobile-active\s*\{\s*display: block/s,
-  'на мобильном экране отображается только выбранная колонка объектов');
-assert.match(styles, /#view \.object-kanban \.object-card\s*\{[\s\S]*?width: 100%;[\s\S]*?overflow-wrap: anywhere/s,
-  'карточка объекта ограничена шириной мобильного контейнера');
-assert.match(styles, /#view \.clients-list > \.client-row\s*\{[\s\S]*?display: flex;[\s\S]*?flex-direction: column;[\s\S]*?width: 100%/s,
-  'строка клиента на мобильном экране складывается в одну колонку');
-assert.match(styles, /#view \.clients-tools #c-q\s*\{[\s\S]*?max-width: 100%;[\s\S]*?min-width: 0/s,
-  'поиск клиентов не выходит за ширину экрана');
+/* iPhone viewport: real page structures, readable cards and usable tap targets. */
+assert.match(app, /class="objects-page"[\s\S]{0,700}class="objects-filters"/,
+  'объекты имеют отдельную семантическую страницу и собственный блок фильтров');
+assert.ok(app.includes('object-stage-nav') && app.includes('data-mstage='),
+  'этапы объектов представлены отдельными доступными кнопками');
+assert.match(app, /class="object-card-top"[\s\S]{0,350}class="object-card-badges"/,
+  'карточка объекта разделяет заголовок и статусы на независимые строки');
+assert.match(app, /class="object-card-finance"[\s\S]{0,300}class="object-card-next"/,
+  'сумма и следующий шаг имеют отдельные читаемые зоны');
+assert.match(app, /<button type="button" class="card glass object-card[\s\S]{0,250}data-deal=/,
+  'вся карточка объекта остаётся нативной кликабельной кнопкой');
+assert.match(styles, /#view \.object-stage-nav\s*\{[\s\S]*?grid-template-columns:repeat\(4,minmax\(0,1fr\)\)/,
+  'этапы объектов собраны в предсказуемую сетку на широком экране');
+assert.match(styles, /@media\(max-width:760px\)[\s\S]*?#view \.object-stage-nav\s*\{[\s\S]*?grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/,
+  'на мобильном этапе переключаются сеткой 2×2 без обрезания');
+assert.match(styles, /#view \.object-kanban>\.col\.mobile-active\s*\{display:flex/,
+  'на телефоне видна только активная колонка объектов');
+assert.match(styles, /#view \.object-card\s*\{[\s\S]*?width:100%;[\s\S]*?overflow-wrap:anywhere/s,
+  'карточка объекта ограничена шириной контейнера и переносит длинный текст');
+assert.match(app, /class="client-contact"/,
+  'контактные данные клиента имеют отдельную область');
+assert.match(app, /<button type="button" class="row client-row" data-c-open=/,
+  'строка клиента остаётся одной нативной кликабельной кнопкой');
+assert.match(styles, /#view \.clients-list>\.client-row\s*\{[\s\S]*?grid-template-columns:minmax\(0,1fr\) auto auto/s,
+  'строка клиента на широком экране использует выровненную сетку');
+assert.match(styles, /@media\(max-width:760px\)[\s\S]*?#view \.clients-list>\.client-row\s*\{[\s\S]*?grid-template-columns:minmax\(0,1fr\)/s,
+  'на мобильном данные клиента, счётчики и действие складываются вертикально');
+assert.match(styles, /#view \.clients-tools #c-q\s*\{[\s\S]*?width:100%;[\s\S]*?max-width:100%;[\s\S]*?min-width:0/s,
+  'поиск клиентов занимает доступную ширину без горизонтального переполнения');
+assert.match(styles, /#view \.object-stage-button\s*\{[\s\S]*?min-height:42px/,
+  'кнопки этапов объектов имеют достаточную высоту для нажатия');
+assert.match(styles, /#view \.clients-add\s*\{[\s\S]*?min-height:42px/,
+  'кнопка добавления клиента имеет достаточную высоту для нажатия');
