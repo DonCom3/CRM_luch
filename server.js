@@ -1035,7 +1035,7 @@ async function api(req, res, url) {
       return send(res,201,{id:threadId,task_id:taskId});
     }catch(error){db.exec('ROLLBACK');throw error;}
   }
-  m=p.match(/^\\/api\\/chat-threads\\/(\\d+)\\/messages$/);
+  m=p.match(/^\/api\/chat-threads\/(\d+)\/messages$/);
   if(m&&(method==='GET'||method==='POST')){
     const id=Number(m[1]),thread=db.prepare('SELECT * FROM chat_threads WHERE id=? AND deleted_at IS NULL').get(id);
     if(!thread)return send(res,404,{error:'Чат не найден'});
@@ -1077,7 +1077,7 @@ async function api(req, res, url) {
       body:user.login+': '+(text?text.slice(0,140):'прикрепил файл «'+fileName+'»'),url:'/',tag:'thread-'+id});
     return send(res,201,{id:msgId,file_id:fileId});
   }
-  m=p.match(/^\\/api\\/chat-threads\\/(\\d+)\\/read$/);
+  m=p.match(/^\/api\/chat-threads\/(\d+)\/read$/);
   if(m&&method==='POST'){
     const id=Number(m[1]),thread=db.prepare('SELECT id FROM chat_threads WHERE id=? AND deleted_at IS NULL').get(id);
     if(!thread)return send(res,404,{error:'Чат не найден'});
@@ -1088,7 +1088,7 @@ async function api(req, res, url) {
       .run(id,user.login,last,now());
     return send(res,200,{ok:true,unread:threadUnread(user,id)});
   }
-  m=p.match(/^\\/api\\/thread-files\\/(\\d+)$/);
+  m=p.match(/^\/api\/thread-files\/(\d+)$/);
   if(m&&method==='GET'){
     const file=db.prepare('SELECT * FROM chat_thread_files WHERE id=? AND deleted_at IS NULL').get(Number(m[1]));
     if(!file)return send(res,404,{error:'Файл не найден'});
