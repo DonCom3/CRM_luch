@@ -1436,7 +1436,7 @@ function viewClients() {
   $('#view').innerHTML=`<section class="clients-page">
     <header class="clients-header">
       <div class="clients-heading"><h2>Клиенты</h2><p>Единая база заказчиков, продаж и объектов компании.</p></div>
-      <button type="button" class="primary clients-add" id="new-client">+ Новый клиент</button>
+      <div class="clients-actions"><button type="button" class="clients-import" id="import-clients">Импорт Excel</button><button type="button" class="primary clients-add" id="new-client">+ Новый клиент</button></div>
     </header>
     <div class="toolbar clients-tools">
       <input id="c-q" type="search" aria-label="Поиск клиентов" placeholder="Поиск по названию, контакту или телефону" value="${esc(clientQuery)}">
@@ -1446,6 +1446,7 @@ function viewClients() {
       <span class="client-counts"><span>${ls.length} продаж</span><span>${ds.length} объектов</span></span><span class="client-open">Открыть карточку <span aria-hidden="true">→</span></span></button>`;}).join('')||'<div class="clients-empty"><b>Клиентов пока нет</b><span>Добавьте первого заказчика, чтобы вести его продажи и объекты в одном месте.</span></div>'}</div>
   </section>`;
   $('#new-client').onclick=()=>clientForm();
+  $('#import-clients').onclick=()=>openClientImport();
   $('#c-q').oninput=e=>{clientQuery=e.target.value;const pos=e.target.selectionStart;viewClients();const input=$('#c-q');input.focus();input.setSelectionRange(pos,pos);};
   document.querySelectorAll('[data-c-open]').forEach(b=>b.onclick=()=>clientCard(S.clients.find(c=>c.id===Number(b.dataset.cOpen))));
 }

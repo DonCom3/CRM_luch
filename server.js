@@ -157,6 +157,9 @@ CREATE TABLE IF NOT EXISTS audit_log(
   entity_id INTEGER, summary TEXT DEFAULT '', created_at TEXT NOT NULL);
 `);
 
+/* Общие клиенты, загруженные из реестра. */
+if (!db.prepare("SELECT name FROM pragma_table_info('clients') WHERE name='shared'").get()) db.exec('ALTER TABLE clients ADD COLUMN shared INTEGER NOT NULL DEFAULT 0');
+
 /* Миграция для баз, созданных до появления отключения пользователей */
 if (!db.prepare("SELECT name FROM pragma_table_info('users') WHERE name='disabled'").get())
   db.exec('ALTER TABLE users ADD COLUMN disabled INTEGER NOT NULL DEFAULT 0');
@@ -789,6 +792,7 @@ function supplySignals(user) {
   }
   return { signals, spent, savings, by_status: byStatus, by_deal: [...byDeal.values()] };
 }
+function canUseClient(user, client) { return user.role === 'admin' || client.created_by === user.login || !!client.shared || canManageClient(user, client); }
 function canManageClient(user, client) {
   if (user.role === 'admin' || client.created_by === user.login) return true;
   const hasDeal = db.prepare('SELECT * FROM deals WHERE client_id=? AND deleted_at IS NULL').all(client.id)
@@ -811,7 +815,7 @@ function state(user) {
   const allLeads = db.prepare('SELECT * FROM leads WHERE deleted_at IS NULL ORDER BY updated_at DESC').all();
   const leads = user.role === 'admin' ? allLeads : allLeads.filter(l => l.created_by === user.login);
   const clients = db.prepare('SELECT * FROM clients WHERE deleted_at IS NULL ORDER BY name').all()
-    .filter(c => user.role === 'admin' || c.created_by === user.login || deals.some(d => d.client_id === c.id) || leads.some(l => l.client_id === c.id));
+    .filter(c => user.role === 'admin' || c.shared || c.created_by === user.login || deals.some(d => d.client_id === c.id) || leads.some(l => l.client_id === c.id));
   const tasks = db.prepare('SELECT * FROM tasks WHERE deleted_at IS NULL ORDER BY done, due_date').all()
     .filter(t => canAccessTask(user,t));
   const files = db.prepare('SELECT id,deal_id,stage,filename,mime,size,uploaded_by,created_at FROM deal_files WHERE deleted_at IS NULL ORDER BY created_at').all()
@@ -1211,7 +1215,7 @@ async function api(req, res, url) {
     const lead = v.lead;
     const client = db.prepare('SELECT * FROM clients WHERE id=? AND deleted_at IS NULL').get(lead.client_id);
     if (!client) return send(res,404,{ error:'Клиент не найден' });
-    if (!canManageClient(user,client)) return send(res,403,{ error:'Нет доступа к этому клиенту' });
+    if (!canUseClient(user,client)) return send(res,403,{ error:'Нет доступа к этому клиенту' });
     const stamp = now();
     db.prepare(`UPDATE leads SET client_id=?,title=?,service=?,stage=?,source=?,estimated_amount=?,address=?,area=?,
       next_step=?,next_step_date=?,notes=?,lost_reason=?,updated_by=?,updated_at=? WHERE id=?`)
@@ -1239,7 +1243,7 @@ async function api(req, res, url) {
     if (!(contractAmount > 0)) return send(res,400,{ error:'Укажите сумму подписанного договора' });
     const client = db.prepare('SELECT * FROM clients WHERE id=? AND deleted_at IS NULL').get(lead.client_id);
     if (!client) return send(res,404,{ error:'Клиент не найден' });
-    if (!canManageClient(user,client)) return send(res,403,{ error:'Нет доступа к этому клиенту' });
+    if (!canUseClient(user,client)) return send(res,403,{ error:'Нет доступа к этому клиенту' });
     const stamp = now(), contractDate = today();
     db.exec('BEGIN IMMEDIATE');
     try {
@@ -1268,6 +1272,27 @@ async function api(req, res, url) {
     }
   }
 
+  /* Excel-импорт клиентского реестра: администратор, без перезаписи существующих карточек. */
+  if (p === '/api/clients/import' && method === 'POST') {
+    if (user.role !== 'admin') return send(res,403,{ error:'Импорт клиентской базы доступен только администратору' });
+    const b=await readBody(req,6*1024*1024), rows=Array.isArray(b.rows)?b.rows:[];
+    if(!rows.length)return send(res,400,{error:'В файле нет строк для импорта'});
+    if(rows.length>3000)return send(res,400,{error:'За один импорт можно загрузить не более 3000 строк'});
+    const old=db.prepare('SELECT name,phone,email FROM clients WHERE deleted_at IS NULL').all();
+    const phones=new Set(old.map(x=>String(x.phone||'').replace(/\D/g,'')).filter(Boolean)), emails=new Set(old.map(x=>String(x.email||'').trim().toLowerCase()).filter(Boolean)), names=new Set(old.map(x=>String(x.name||'').trim().toLowerCase()).filter(Boolean));
+    let created=0,duplicates=0,invalid=0; const stamp=now();
+    const ins=db.prepare('INSERT INTO clients(name,contact,phone,email,note,created_by,updated_by,created_at,updated_at,shared) VALUES(?,?,?,?,?,?,?,?,?,1)');
+    db.exec('BEGIN IMMEDIATE'); try {
+      for(const row of rows){if(!row||typeof row!=='object'){invalid++;continue;} const name=str(row.name,200); if(name.length<2){invalid++;continue;}
+        const contact=str(row.contact,100),raw=str(row.phone,40).replace(/[^0-9+()\s-]/g,''),phone=raw?(normalizePhone(raw)||raw):'',pk=phone.replace(/\D/g,''),email=str(row.email,100).toLowerCase();
+        if(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)){invalid++;continue;} const nk=name.toLowerCase();
+        if((pk&&phones.has(pk))||(email&&emails.has(email))||(!pk&&!email&&names.has(nk))){duplicates++;continue;}
+        ins.run(name,contact,phone,email,str(row.note,2000),user.login,user.login,stamp,stamp);created++;if(pk)phones.add(pk);if(email)emails.add(email);names.add(nk);
+      } db.exec('COMMIT');
+    } catch(e){db.exec('ROLLBACK');throw e;}
+    audit(user.login,'import','clients',null,'Импорт клиентского реестра: добавлено '+created+', дубликатов '+duplicates+', пропущено '+invalid);
+    return send(res,200,{ok:true,total:rows.length,created,duplicates,invalid});
+  }
   /* клиенты */
   if (p === '/api/clients' && method === 'POST') {
     const b = await readBody(req);
