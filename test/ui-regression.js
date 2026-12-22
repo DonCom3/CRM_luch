@@ -12,6 +12,16 @@ assert.match(server, /done:'Сдан заказчику'/, 'сервер воз�
 assert.match(app, /конверсия в сдачу объектов/, 'аналитика использует нейтральное название сдачи объектов');
 assert.doesNotMatch(app + server, /Сдан в МЧС|конверсия в сдачу МЧС/, 'устаревшая формулировка о сдаче МЧС удалена из CRM');
 
+// Excel client registry import regression checks.
+assert.match(server,/p === '\\/api\\/clients\\/import'[\\s\\S]{0,250}user\\.role !== 'admin'/,'импорт доступен только администратору');
+assert.match(server,/ALTER TABLE clients ADD COLUMN shared INTEGER NOT NULL DEFAULT 0/,'общие импортированные клиенты имеют отдельный признак');
+assert.match(server,/c\\.shared \\|\\| c\\.created_by === user\\.login/,'общие клиенты видны менеджерам');
+assert.match(server,/canUseClient\\(user,client\\)/,'менеджеры могут создавать продажи по общим клиентам');
+assert.match(app,/id="import-clients"/,'кнопка импорта доступна во вкладке клиентов');
+assert.match(fs.readFileSync(require.resolve('../public/index.html'),'utf8'),/client-import\\.js/,'модуль импорта подключён');
+assert.match(fs.readFileSync(require.resolve('../public/client-import.js'),'utf8'),/XLSX\\.read/,'Excel разбирается локально в браузере');
+assert.match(fs.readFileSync(require.resolve('../public/client-import.js'),'utf8'),/api\\('/api/clients/import'/,'результат импорта отправляется в API');
+
 // Header layout must use explicit semantic groups, not fragile child positions.
 assert.match(app, /class="brand-lockup"[\s\S]{0,500}class="brand-copy"/,
   'логотип и название собраны в отдельный бренд-блок');
