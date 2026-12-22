@@ -157,18 +157,16 @@ assert.match(styles, /#view \.j-panel \.row > span,[\s\S]{0,220}overflow-wrap:an
 assert.match(styles, /#view \.j-bar-row > \*\{[\s\S]{0,120}overflow-wrap:anywhere/,
   'подписи услуг не выталкивают диаграмму за границы панели');
 
-assert.match(styles, /#view > \.list\.glass > \.client-row\{[\s\S]{0,180}grid-template-columns:minmax\(0,1fr\) auto auto/,
-  'desktop-строка клиента использует сетку по реальным дочерним элементам');
-assert.match(styles, /#view > \.list\.glass > \.client-row > \.client-main > b\{[\s\S]{0,180}overflow-wrap:anywhere/,
-  'длинное название клиента переносится внутри реального span.client-main');
-assert.match(styles, /#view > \.list\.glass > \.client-row > \.client-counts\{/,
-  'счётчики размещаются по фактическому классу client-counts');
-assert.match(styles, /@media\(max-width:900px\)[\s\S]*?#view > \.list\.glass > \.client-row\{[\s\S]{0,180}grid-template-columns:minmax\(0,1fr\) auto/,
-  'список клиентов перестраивается в мобильную сетку');
-assert.match(styles, /@media\(max-width:560px\)[\s\S]*?#view > \.list\.glass > \.client-row\{[\s\S]{0,180}grid-template-columns:minmax\(0,1fr\)/,
-  'на узком телефоне содержимое карточки клиента располагается в одну колонку');
-assert.match(styles, /@media\(max-width:560px\)[\s\S]*?#view > \.toolbar #c-q\{[\s\S]{0,100}min-width:0!important/,
-  'поиск клиентов не создаёт горизонтальное переполнение на телефоне');
+assert.match(styles, /#view \.clients-list > \.client-row\{/,
+  'разметка строк ограничена только списком клиентов');
+assert.match(styles, /#view \.clients-list \.client-main/,
+  'переносы текста ограничены только карточками клиентов');
+assert.match(styles, /#view \.clients-tools #c-q\{/,
+  'стили поиска ограничены панелью клиентов');
+assert.doesNotMatch(styles, /#view > \.list\.glass\s*\{|#view > \.toolbar\s*\{/,
+  'нет общих правил, меняющих списки и панели инструментов на всех вкладках');
+assert.doesNotMatch(styles, /#view > \.list\.glass > \.client-row|#view > \.toolbar #c-q/,
+  'нет старых широких селекторов клиентов, затрагивающих соседние вкладки');
 assert.doesNotMatch(styles, /#view > \.list\.glass > \.row > div:first-child|#view > \.list\.glass > \.row > button/,
   'нет CSS-селекторов, которые обращаются к отсутствующим div/button внутри client-row');
 
