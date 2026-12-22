@@ -2059,7 +2059,7 @@ function openThreadChatDialog(chat) {
   const people=[...new Set(chat.participants||[])];
   const subtitle=chat.thread_kind==='task'?'Задача №'+chat.task_id+(chat.due_date?' · срок '+chat.due_date:''):'Личный диалог';
   $('#chats-dialog').innerHTML='<div class="chat-head"><button class="icon-btn chats-back" id="thread-back" aria-label="Назад">‹</button>'+
-    '<div class="chats-dialog-title"><b>'+esc(chat.title)+'</b><div class="muted">'+subtitle+'</div></div>'+
+    '<div class="chats-dialog-title"><b>'+esc(chat.title)+'</b><div class="muted">'+esc(subtitle)+'</div></div>'+
     '<span class="chat-avatars">'+people.slice(0,4).map(x=>'<span class="avatar sm" title="'+esc(x)+'">'+initials(x)+'</span>').join('')+'</span><button class="icon-btn" id="thread-people-btn" title="Участники чата">👥</button></div>'+
     '<div class="chat-people" id="chat-people" hidden><div class="chat-people-head">Участники чата</div>'+people.map(x=>'<div class="chat-person"><span class="avatar sm">'+initials(x)+'</span><span class="chat-person-name">'+esc(x)+(x===me.login?' · вы':'')+'</span></div>').join('')+'</div>'+
     '<div class="chat-messages" id="chat-messages"><div class="muted">Загружаю переписку…</div></div>'+
