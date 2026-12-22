@@ -585,7 +585,7 @@ function closeModal() {
     if (back.isConnected) $('#modal-root').innerHTML = '';
   }, animDur() + 60);
 }
-function stopChatPolling() { if (chatTimer) { clearInterval(chatTimer); chatTimer = null; } }
+function stopChatPolling() { if (chatTimer) { clearInterval(chatTimer); chatTimer = null; } if (threadChatTimer) { clearInterval(threadChatTimer); threadChatTimer = null; } }
 const field = (label, inner) => `<div><label>${label}</label>${inner}</div>`;
 const inp = (id, val = '', type = 'text', attrs = '') => `<input id="${id}" type="${type}" value="${esc(val ?? '')}" ${attrs}>`;
 const sel = (id, options, val) => `<select id="${id}">${options.map(([v,l]) =>
@@ -2061,13 +2061,13 @@ function openThreadChatDialog(chat) {
   const subtitle=chat.thread_kind==='task'?'Задача №'+chat.task_id+(chat.due_date?' · срок '+chat.due_date:''):'Личный диалог';
   $('#chats-dialog').innerHTML='<div class="chat-head"><button class="icon-btn chats-back" id="thread-back" aria-label="Назад">‹</button>'+
     '<div class="chats-dialog-title"><b>'+esc(chat.title)+'</b><div class="muted">'+subtitle+'</div></div>'+
-    '<span class="chat-avatars">'+people.slice(0,4).map(x=>'<span class="avatar sm" title="'+esc(x)+'">'+initials(x)+'</span>').join('')+'</span></div>'+
+    '<span class="chat-avatars">'+people.slice(0,4).map(x=>'<span class="avatar sm" title="'+esc(x)+'">'+initials(x)+'</span>').join('')+'</span><button class="icon-btn" id="thread-people-btn" title="Участники чата">👥</button></div>'+
     '<div class="chat-people" id="chat-people" hidden><div class="chat-people-head">Участники чата</div>'+people.map(x=>'<div class="chat-person"><span class="avatar sm">'+initials(x)+'</span><span class="chat-person-name">'+esc(x)+(x===me.login?' · вы':'')+'</span></div>').join('')+'</div>'+
     '<div class="chat-messages" id="chat-messages"><div class="muted">Загружаю переписку…</div></div>'+
     '<div class="chat-input"><label class="chat-attach" title="Прикрепить файл" aria-label="Прикрепить файл">📎<input type="file" id="chat-file" hidden accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png,.zip,.dwg,.txt,.html"></label>'+
     '<textarea id="chat-text" rows="1" maxlength="4000" placeholder="Сообщение…"></textarea><button class="primary chat-send-btn" id="chat-send" title="Отправить" aria-label="Отправить">➤</button></div>';
   $('#thread-back').onclick=()=>{if(threadChatTimer){clearInterval(threadChatTimer);threadChatTimer=null;}activeThreadId=null;threadChatState=null;layout?.classList.remove('has-active');refreshChatsList();};
-  const peopleBtn=$('#chat-people-btn');if(peopleBtn)peopleBtn.onclick=()=>$('#chat-people').hidden=!$('#chat-people').hidden;
+  const peopleBtn=$('#thread-people-btn');if(peopleBtn)peopleBtn.onclick=()=>$('#chat-people').hidden=!$('#chat-people').hidden;
   initThreadChat(chat);
 }
 let threadChatState=null;
