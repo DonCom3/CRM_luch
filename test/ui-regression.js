@@ -148,6 +148,15 @@ assert.match(app, /class="row client-row" data-c-open=/,
 assert.match(app, /class="client-main"/, 'основные данные клиента имеют отдельный контейнер');
 assert.match(app, /class="client-counts"/, 'счётчики клиента имеют отдельный контейнер');
 assert.match(app, /class="client-open"/, 'ссылка открытия карточки клиента имеет отдельный элемент');
+assert.match(app, /radar\.map\(r =>[\s\S]{0,450}class="row"/,
+  'радар сроков использует адаптивные строки аналитики');
+assert.match(styles, /#view \.j-signal\{[\s\S]{0,180}overflow-wrap:anywhere/,
+  'длинные сигналы аналитики переносятся внутри панели');
+assert.match(styles, /#view \.j-panel \.row > span,[\s\S]{0,220}overflow-wrap:anywhere/,
+  'длинные названия объектов в радаре переносятся без обрезания');
+assert.match(styles, /#view \.j-bar-row > \*\{[\s\S]{0,120}overflow-wrap:anywhere/,
+  'подписи услуг не выталкивают диаграмму за границы панели');
+
 assert.match(styles, /#view > \.list\.glass > \.client-row\{[\s\S]{0,180}grid-template-columns:minmax\(0,1fr\) auto auto/,
   'desktop-строка клиента использует сетку по реальным дочерним элементам');
 assert.match(styles, /#view > \.list\.glass > \.client-row > \.client-main > b\{[\s\S]{0,180}overflow-wrap:anywhere/,
