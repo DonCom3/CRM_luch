@@ -20,7 +20,7 @@ assert.ok(server.includes("c.shared || c.created_by === user.login"), 'общи�
 assert.ok(server.includes('canUseClient(user,client)'), 'менеджеры могут создавать продажи по общим клиентам');
 assert.ok(app.includes('id="import-clients"'), 'кнопка импорта доступна во вкладке клиентов');
 assert.ok(fs.readFileSync(require.resolve('../public/index.html'),'utf8').includes('client-import.js'), 'модуль импорта подключён');
-assert.ok(fs.readFileSync(require.resolve('../public/client-import.js'),'utf8').includes('XLSX.read'), 'Excel разбирается локально в браузере');
+assert.ok(fs.readFileSync(require.resolve('../public/client-import.js'),'utf8').includes('X.read(await file.arrayBuffer()'), 'Excel разбирается локально в браузере');
 assert.ok(fs.readFileSync(require.resolve('../public/client-import.js'),'utf8').includes("api('/api/clients/import'"), 'результат импорта отправляется в API');
 // Header layout must use explicit semantic groups, not fragile child positions.
 assert.match(app, /class="brand-lockup"[\s\S]{0,500}class="brand-copy"/,
