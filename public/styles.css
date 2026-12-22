@@ -414,6 +414,21 @@ td,th{padding:8px 6px;border-bottom:1px solid var(--line);text-align:left;vertic
   height:min(74vh,820px);background:var(--bg-elev-1);border:1px solid var(--line);
   border-radius:var(--r-lg)}
 .chats-list h2{margin:2px 0 10px}
+
+.chats-list-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:2px 0 10px}
+.chats-list-head h2{margin:0;min-width:0}
+.chats-list-head button{flex:0 0 auto;min-height:34px}
+.chat-create-form{padding:18px;overflow:auto;min-height:0}
+.chat-create-form>label{display:flex;flex-direction:column;gap:6px;margin:0 0 14px;font-size:13px;color:var(--fg-muted)}
+.chat-create-form input,.chat-create-form select{width:100%;min-width:0}
+.chat-create-users{display:flex;flex-direction:column;gap:7px;margin-top:12px}
+.chat-create-users>b{font-size:13px;margin-bottom:3px}
+.chat-create-user{display:flex;align-items:center;gap:9px;padding:9px 10px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--bg-elev-2)}
+.chat-create-user input{width:18px;height:18px;flex:0 0 auto}
+.chat-create-user span{font-size:13px;flex:1;min-width:0}
+.chat-create-user small{font-size:11px;color:var(--fg-faint)}
+.chat-create-form .err{margin-top:10px}
+
 #chats-items{overflow-y:auto;margin-top:10px;display:flex;flex-direction:column;
   gap:6px;padding-right:2px}
 .chat-item{display:flex;flex-direction:column;gap:3px;width:100%;text-align:left;
