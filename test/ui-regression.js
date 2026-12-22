@@ -255,3 +255,22 @@ assert.match(styles, /#view \.object-stage-button\s*\{[\s\S]*?min-height:42px/,
   'кнопки этапов объектов имеют достаточную высоту для нажатия');
 assert.match(styles, /#view \.clients-add\s*\{[\s\S]*?min-height:42px/,
   'кнопка добавления клиента имеет достаточную высоту для нажатия');
+
+
+/* Client detail: contact fields and related cards must use a dedicated responsive layout. */
+assert.match(app, /function clientCard\(c\)[\s\S]{0,1800}class="client-card-info"/,
+  'карточка клиента разделяет контактные поля на отдельные элементы');
+assert.match(app, /class="client-card-related" data-client-lead=/,
+  'строки продаж в карточке клиента используют собственную разметку');
+assert.match(app, /class="client-card-related" data-client-deal=/,
+  'строки объектов в карточке клиента используют собственную разметку');
+assert.match(styles, /\.modal\.client-modal\s*\{[^}]*max-width:100%/,
+  'модальное окно клиента ограничено шириной экрана');
+assert.match(styles, /\.client-card-info\s*\{[^}]*grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/,
+  'контактные поля клиента выровнены в предсказуемую сетку');
+assert.match(styles, /@media\(max-width:760px\)[\s\S]*?\.client-card-info\s*\{grid-template-columns:minmax\(0,1fr\)\}/,
+  'на мобильном контактные поля складываются в одну колонку');
+assert.match(styles, /\.client-card-related\s*\{[^}]*grid-template-columns:minmax\(0,1fr\) auto/,
+  'строки продаж и объектов выравнивают описание и сумму');
+assert.match(styles, /@media\(max-width:760px\)[\s\S]*?\.client-card-related\s*\{grid-template-columns:minmax\(0,1fr\)/,
+  'на мобильном сумма переносится под описание без горизонтального сдвига');
