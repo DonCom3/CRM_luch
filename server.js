@@ -993,6 +993,112 @@ async function api(req, res, url) {
   if (p === '/api/state' && method === 'GET') return send(res, 200, state(user));
   if (p === '/api/chats' && method === 'GET') return send(res, 200, chatsList(user));
 
+  if (p === '/api/chats' && method === 'POST') {
+    const b=await readBody(req);
+    const kind=b.kind==='task'?'task':b.kind==='direct'?'direct':'';
+    if(!kind)return send(res,400,{error:'Выберите тип чата'});
+    const members=[...new Set((Array.isArray(b.participants)?b.participants:[]).map(x=>str(x,64)).filter(x=>x&&x!==user.login))];
+    if(!members.length)return send(res,400,{error:'Выберите хотя бы одного сотрудника'});
+    if(kind==='direct'&&members.length!==1)return send(res,400,{error:'Личный диалог создаётся с одним сотрудником'});
+    const active=db.prepare('SELECT login FROM users WHERE disabled=0 AND login IN ('+members.map(()=>'?').join(',')+')').all(...members).map(x=>x.login);
+    if(active.length!==members.length)return send(res,400,{error:'Один из выбранных сотрудников недоступен'});
+    const allMembers=[...new Set([user.login,...members])].sort((a,b)=>a.localeCompare(b));
+    const directKey=kind==='direct'?allMembers.join('|'):null;
+    const title=kind==='task'?str(b.title,300):'';
+    const dueDate=kind==='task'?str(b.due_date,32):'';
+    if(kind==='task'&&!title)return send(res,400,{error:'Укажите название задачи'});
+    if(directKey){
+      const existing=db.prepare("SELECT id FROM chat_threads WHERE kind='direct' AND direct_key=? AND deleted_at IS NULL").get(directKey);
+      if(existing)return send(res,200,{id:existing.id,existing:true});
+    }
+    const stamp=now();
+    db.exec('BEGIN IMMEDIATE');
+    try{
+      let taskId=null;
+      if(kind==='task'){
+        const tr=db.prepare('INSERT INTO tasks(title,due_date,created_by,updated_by,created_at,updated_at) VALUES(?,?,?,?,?,?)')
+          .run(title,dueDate,user.login,user.login,stamp,stamp);
+        taskId=Number(tr.lastInsertRowid);
+        const taskMember=db.prepare('INSERT INTO task_participants(task_id,login,added_by,created_at) VALUES(?,?,?,?)');
+        for(const login of allMembers)taskMember.run(taskId,login,user.login,stamp);
+      }
+      const cr=db.prepare('INSERT INTO chat_threads(kind,title,task_id,direct_key,created_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?)')
+        .run(kind,title,taskId,directKey,user.login,stamp,stamp);
+      const threadId=Number(cr.lastInsertRowid);
+      const add=db.prepare('INSERT INTO chat_thread_members(thread_id,login,added_by,created_at) VALUES(?,?,?,?)');
+      for(const login of allMembers)add.run(threadId,login,user.login,stamp);
+      audit(user.login,'create','chat_thread',threadId,kind==='task'?'Создан чат задачи «'+title+'» и задача №'+taskId:'Создан личный диалог с '+members[0]);
+      db.exec('COMMIT');
+      push.notifyAsync(members,{title:kind==='task'?'Новая задача и чат':'Новый личный диалог',
+        body:kind==='task'?title+' · создал '+user.login:user.login+' начал с вами диалог',url:'/',tag:'thread-'+threadId});
+      return send(res,201,{id:threadId,task_id:taskId});
+    }catch(error){db.exec('ROLLBACK');throw error;}
+  }
+  m=p.match(/^\\/api\\/chat-threads\\/(\\d+)\\/messages$/);
+  if(m&&(method==='GET'||method==='POST')){
+    const id=Number(m[1]),thread=db.prepare('SELECT * FROM chat_threads WHERE id=? AND deleted_at IS NULL').get(id);
+    if(!thread)return send(res,404,{error:'Чат не найден'});
+    if(!canAccessThread(user,id))return send(res,403,{error:'Нет доступа к этому чату'});
+    if(method==='GET'){
+      const after=Number(url.searchParams.get('after')||0);
+      const rows=db.prepare('SELECT m.id,m.login,m.text,m.created_at,m.file_id,f.filename AS file_name,f.size AS file_size FROM chat_thread_messages m LEFT JOIN chat_thread_files f ON f.id=m.file_id AND f.deleted_at IS NULL WHERE m.thread_id=? AND m.deleted_at IS NULL AND m.id>? ORDER BY m.id ASC LIMIT 1000').all(id,after);
+      if(rows.length)db.prepare('INSERT INTO chat_thread_deliveries(thread_id,login,last_delivered_message_id,delivered_at) VALUES(?,?,?,?) ON CONFLICT(thread_id,login) DO UPDATE SET last_delivered_message_id=MAX(chat_thread_deliveries.last_delivered_message_id,excluded.last_delivered_message_id),delivered_at=excluded.delivered_at')
+        .run(id,user.login,rows[rows.length-1].id,now());
+      const own=db.prepare('SELECT id FROM chat_thread_messages WHERE thread_id=? AND login=? AND deleted_at IS NULL ORDER BY id DESC LIMIT 1000').all(id,user.login);
+      return send(res,200,{messages:rows,receipt_updates:own.map(x=>({id:x.id,...threadReceiptSummary(id,x.id,user.login)})),
+        participants:threadMembers(id),can_manage_participants:false,thread:{id,kind:thread.kind,title:thread.title,task_id:thread.task_id}});
+    }
+    const b=await readBody(req,16e6),text=str(b.text,4000);
+    let fileId=null,fileName='';
+    if(b.file&&b.file.data_base64){
+      fileName=str(b.file.filename,200).replace(/[\\\\/]/g,'_');
+      const ext=(fileName.split('.').pop()||'').toLowerCase();
+      const allowed=['pdf','doc','docx','xls','xlsx','jpg','jpeg','png','zip','dwg','txt','html'];
+      if(!fileName||!allowed.includes(ext))return send(res,400,{error:'Недопустимый тип файла'});
+      const data=Buffer.from(String(b.file.data_base64),'base64');
+      if(!data.length)return send(res,400,{error:'Файл пустой'});
+      if(data.length>10*1024*1024)return send(res,400,{error:'Файл больше 10 МБ'});
+      const fr=db.prepare('INSERT INTO chat_thread_files(thread_id,filename,mime,size,data,uploaded_by,created_at) VALUES(?,?,?,?,?,?,?)')
+        .run(id,fileName,str(b.file.mime,100),data.length,data,user.login,now());
+      fileId=Number(fr.lastInsertRowid);
+    }
+    if(!text&&!fileId)return send(res,400,{error:'Пустое сообщение'});
+    const stamp=now();
+    const mr=db.prepare('INSERT INTO chat_thread_messages(thread_id,login,text,file_id,created_at) VALUES(?,?,?,?,?)')
+      .run(id,user.login,text,fileId,stamp);
+    const msgId=Number(mr.lastInsertRowid);
+    db.prepare('INSERT INTO chat_thread_reads(thread_id,login,last_read_message_id,read_at) VALUES(?,?,?,?) ON CONFLICT(thread_id,login) DO UPDATE SET last_read_message_id=excluded.last_read_message_id,read_at=excluded.read_at')
+      .run(id,user.login,msgId,stamp);
+    db.prepare('UPDATE chat_threads SET updated_at=? WHERE id=?').run(stamp,id);
+    audit(user.login,'create','chat_thread_message',msgId,'Сообщение в чате №'+id+(fileName?' с файлом «'+fileName+'»':''));
+    const to=threadMembers(id).map(x=>x.login).filter(x=>x!==user.login);
+    if(to.length)push.notifyAsync(to,{title:thread.kind==='task'?'Чат задачи':(thread.title||'Личный диалог'),
+      body:user.login+': '+(text?text.slice(0,140):'прикрепил файл «'+fileName+'»'),url:'/',tag:'thread-'+id});
+    return send(res,201,{id:msgId,file_id:fileId});
+  }
+  m=p.match(/^\\/api\\/chat-threads\\/(\\d+)\\/read$/);
+  if(m&&method==='POST'){
+    const id=Number(m[1]),thread=db.prepare('SELECT id FROM chat_threads WHERE id=? AND deleted_at IS NULL').get(id);
+    if(!thread)return send(res,404,{error:'Чат не найден'});
+    if(!canAccessThread(user,id))return send(res,403,{error:'Нет доступа к этому чату'});
+    const b=await readBody(req),max=db.prepare('SELECT COALESCE(MAX(id),0) AS n FROM chat_thread_messages WHERE thread_id=? AND deleted_at IS NULL').get(id).n;
+    const last=Math.min(Number(b.last_read_message_id)||max,max);
+    db.prepare('INSERT INTO chat_thread_reads(thread_id,login,last_read_message_id,read_at) VALUES(?,?,?,?) ON CONFLICT(thread_id,login) DO UPDATE SET last_read_message_id=MAX(chat_thread_reads.last_read_message_id,excluded.last_read_message_id),read_at=excluded.read_at')
+      .run(id,user.login,last,now());
+    return send(res,200,{ok:true,unread:threadUnread(user,id)});
+  }
+  m=p.match(/^\\/api\\/thread-files\\/(\\d+)$/);
+  if(m&&method==='GET'){
+    const file=db.prepare('SELECT * FROM chat_thread_files WHERE id=? AND deleted_at IS NULL').get(Number(m[1]));
+    if(!file)return send(res,404,{error:'Файл не найден'});
+    if(!canAccessThread(user,file.thread_id))return send(res,403,{error:'Нет доступа к файлу'});
+    res.writeHead(200,{'Content-Type':file.mime||'application/octet-stream',
+      'Content-Disposition':"attachment; filename*=UTF-8''"+encodeURIComponent(file.filename),
+      'Content-Length':file.size,'X-Content-Type-Options':'nosniff','Cache-Control':'private, no-store'});
+    return res.end(file.data);
+  }
+
+
   /* веб-пуш подписки текущего пользователя */
   if (p === '/api/push/subscribe' && method === 'POST') {
     const b = await readBody(req);
