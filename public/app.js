@@ -1988,8 +1988,7 @@ async function viewChats() {
       <div id="chats-items"><div class="muted" style="padding:12px">Загружаю чаты…</div></div>
     </section>
     <section class="chats-dialog glass" id="chats-dialog">
-      <div class="muted" style="padding:22px">Выберите чат слева — переписка та же, что в карточке объекта:
-      сообщения и файлы сразу попадут в историю объекта.</div>
+      <div class="muted" style="padding:22px">Выберите чат слева или создайте новый. Здесь собраны переписки объектов, личные диалоги и обсуждения задач.</div>
     </section>
   </div>`;
   $('#chats-search').oninput = e => { chatsQuery = e.target.value; renderChatsItems(); };
