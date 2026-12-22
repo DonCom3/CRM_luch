@@ -83,6 +83,11 @@ CREATE TABLE IF NOT EXISTS deal_reads(
   deal_id INTEGER NOT NULL REFERENCES deals(id), login TEXT NOT NULL,
   last_read_message_id INTEGER NOT NULL DEFAULT 0, read_at TEXT,
   PRIMARY KEY(deal_id, login));
+CREATE TABLE IF NOT EXISTS deal_deliveries(
+  deal_id INTEGER NOT NULL REFERENCES deals(id), login TEXT NOT NULL,
+  last_delivered_message_id INTEGER NOT NULL DEFAULT 0, delivered_at TEXT,
+  PRIMARY KEY(deal_id, login));
+CREATE INDEX IF NOT EXISTS idx_deal_messages_chat ON deal_messages(deal_id, id, deleted_at);
 CREATE TABLE IF NOT EXISTS suppliers(
   id INTEGER PRIMARY KEY, name TEXT NOT NULL, contact TEXT DEFAULT '',
   phone TEXT DEFAULT '', email TEXT DEFAULT '', note TEXT DEFAULT '',
@@ -585,6 +590,39 @@ function unreadFor(user, dealId) {
   return db.prepare(`SELECT COUNT(*) AS n FROM deal_messages
     WHERE deal_id=? AND deleted_at IS NULL AND id>? AND login<>?`).get(dealId, last, user.login).n;
 }
+/* Персональный счётчик сообщений, на которые пользователь ещё не ответил.
+   Просмотр сообщения не сбрасывает этот счётчик — только собственное новое сообщение. */
+function pendingReplyFor(user, dealId) {
+  const lastOwn = db.prepare(`SELECT COALESCE(MAX(id),0) AS n FROM deal_messages
+    WHERE deal_id=? AND deleted_at IS NULL AND login=?`).get(dealId, user.login).n;
+  return db.prepare(`SELECT COUNT(*) AS n FROM deal_messages
+    WHERE deal_id=? AND deleted_at IS NULL AND id>? AND login<>?`).get(dealId, lastOwn, user.login).n;
+}
+function chatRecipients(deal) {
+  return db.prepare(`SELECT login FROM users WHERE disabled=0 AND
+    (role='admin' OR login=? OR login IN
+      (SELECT login FROM deal_participants WHERE deal_id=?)) ORDER BY id`)
+    .all(deal.created_by, deal.id).map(x => x.login);
+}
+function messageReceiptSummaries(deal, messages, senderLogin) {
+  const recipients = chatRecipients(deal).filter(login => login !== senderLogin);
+  if (!recipients.length) return messages.map(() => ({
+    delivered_count: 0, read_count: 0, recipient_count: 0
+  }));
+  const marks = recipients.map(() => '?').join(',');
+  const deliveredRows = db.prepare(`SELECT login,last_delivered_message_id FROM deal_deliveries
+    WHERE deal_id=? AND login IN (${marks})`).all(deal.id, ...recipients);
+  const readRows = db.prepare(`SELECT login,last_read_message_id FROM deal_reads
+    WHERE deal_id=? AND login IN (${marks})`).all(deal.id, ...recipients);
+  return messages.map(message => ({
+    delivered_count: deliveredRows.filter(x => x.last_delivered_message_id >= message.id).length,
+    read_count: readRows.filter(x => x.last_read_message_id >= message.id).length,
+    recipient_count: recipients.length
+  }));
+}
+function messageReceiptSummary(deal, messageId, senderLogin) {
+  return messageReceiptSummaries(deal, [{ id: messageId }], senderLogin)[0];
+}
 /* Вкладка «Чаты»: все доступные пользователю чаты объектов с последним
    сообщением и непрочитанными. Тот же доступ, что у чата сделки:
    admin — все, manager — свои/подключённые. Сортировка: сначала
@@ -604,15 +642,18 @@ function chatsList(user) {
       participants: participantsOf(d.id).map(x => x.login),
       can_manage_participants: canManageParticipants(user, d),
       unread: unreadFor(user, d.id),
+      pending_reply: pendingReplyFor(user, d.id),
       last_message: last ? { id: last.id, login: last.login,
         text: (last.text || '').slice(0, 200), file_id: last.file_id,
-        file_name: last.file_name || '', created_at: last.created_at } : null };
+        file_name: last.file_name || '', created_at: last.created_at,
+        ...(last.login === user.login ? messageReceiptSummary(d, last.id, user.login) : {}) } : null };
   });
   chats.sort((a, b) =>
     ((b.unread > 0) - (a.unread > 0)) ||
     String(b.last_message?.created_at || '').localeCompare(String(a.last_message?.created_at || '')) ||
     String(b.updated_at || '').localeCompare(String(a.updated_at || '')));
-  return { chats, total_unread: chats.reduce((s, c) => s + c.unread, 0) };
+  return { chats, total_unread: chats.reduce((s, c) => s + c.unread, 0),
+    total_pending_reply: chats.reduce((s, c) => s + c.pending_reply, 0) };
 }
 /* ---------- пуш-уведомления: получатели событий ---------- */
 const adminLogins = () => db.prepare("SELECT login FROM users WHERE role='admin' AND disabled=0").all().map(x => x.login);
@@ -710,7 +751,7 @@ function state(user) {
     .filter(f => visibleDealIds.has(f.deal_id));
   return {
     clients, leads, deals: deals.map(d => ({ ...dealRow(d), attention_visible: canSeeAttentionDeal(user, d), participants: participantsOf(d.id).map(x => x.login),
-      unread: unreadFor(user, d.id), can_chat: true })),
+      unread: unreadFor(user, d.id), pending_reply: pendingReplyFor(user, d.id), can_chat: true })),
     tasks, files,
     users: db.prepare('SELECT login, role FROM users WHERE disabled=0 ORDER BY id').all(),
     ...(user.role === 'admin' ? { presence: presenceList() } : {}),
@@ -1357,7 +1398,18 @@ async function api(req, res, url) {
         FROM deal_messages msg LEFT JOIN deal_files f ON f.id=msg.file_id AND f.deleted_at IS NULL
         WHERE msg.deal_id=? AND msg.deleted_at IS NULL AND msg.id>?
         ORDER BY msg.id ASC LIMIT 1000`).all(id, after);
-      return send(res, 200, { messages: rows, participants: participantsOf(id),
+      if (rows.length) {
+        const deliveredTo = rows[rows.length - 1].id;
+        db.prepare(`INSERT INTO deal_deliveries(deal_id,login,last_delivered_message_id,delivered_at)
+          VALUES(?,?,?,?) ON CONFLICT(deal_id,login) DO UPDATE SET
+          last_delivered_message_id=MAX(deal_deliveries.last_delivered_message_id,excluded.last_delivered_message_id),
+          delivered_at=excluded.delivered_at`).run(id, user.login, deliveredTo, now());
+      }
+      const receiptRows = db.prepare(`SELECT id FROM deal_messages
+        WHERE deal_id=? AND login=? AND deleted_at IS NULL ORDER BY id DESC LIMIT 1000`).all(id, user.login);
+      const receiptSummaries = messageReceiptSummaries(deal, receiptRows, user.login);
+      const receipt_updates = receiptRows.map((msg, i) => ({ id: msg.id, ...receiptSummaries[i] }));
+      return send(res, 200, { messages: rows, receipt_updates, participants: participantsOf(id),
         can_manage_participants: canManageParticipants(user, deal) });
     }
     const b = await readBody(req, 16e6);

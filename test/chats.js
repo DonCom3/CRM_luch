@@ -73,6 +73,24 @@ async function login(who, loginName, initialPw) {
     assert(r.status === 201, 'сообщение admin отправлено');
     r = await req('mgr', '/api/chats');
     assert(r.data.chats[0].unread === 1 && r.data.total_unread === 1, 'непрочитанные у менеджера = 1');
+    assert(r.data.chats[0].pending_reply === 1 && r.data.total_pending_reply === 1,
+      'сообщение, требующее ответа, учитывается отдельно от непрочитанного');
+    r = await req('mgr', `/api/deals/${dealId}/messages?after=0`);
+    assert(r.status === 200 && r.data.messages.length === 1, 'получатель загрузил входящее сообщение — подтверждена доставка');
+    r = await req('admin', `/api/deals/${dealId}/messages?after=0`);
+    assert(r.data.receipt_updates[0].delivered_count === 1 &&
+      r.data.receipt_updates[0].read_count === 0 &&
+      r.data.receipt_updates[0].recipient_count === 1,
+      'отправитель видит «доставлено», но ещё не «прочитано»');
+    r = await req('mgr', `/api/deals/${dealId}/read`, { method: 'POST',
+      body: { last_read_message_id: r.data.messages[0]?.id || 1 } });
+    assert(r.status === 200, 'прочтение сообщения зафиксировано на сервере');
+    r = await req('admin', `/api/deals/${dealId}/messages?after=0`);
+    assert(r.data.receipt_updates[0].read_count === 1,
+      'после открытия чата отправитель получает статус «прочитано»');
+    r = await req('mgr', '/api/chats');
+    assert(r.data.chats[0].unread === 0 && r.data.chats[0].pending_reply === 1,
+      'прочтение снимает непрочитанное, но не убирает необходимость ответа');
     assert(r.data.chats[0].last_message.login === 'KVV123'
       && r.data.chats[0].last_message.text.includes('аванс'), 'последнее сообщение в списке верное');
 
@@ -85,9 +103,13 @@ async function login(who, loginName, initialPw) {
       'сообщение из вкладки «Чаты» видно в чате карточки объекта');
     r = await req('mgr', '/api/chats');
     assert(r.data.chats[0].unread === 0, 'своё сообщение сбросило непрочитанные менеджера');
+    assert(r.data.chats[0].pending_reply === 0 && r.data.total_pending_reply === 0,
+      'ответ менеджера сбрасывает только его счётчик ожидающих ответа сообщений');
     r = await req('admin', '/api/chats');
     assert(r.data.chats[0].deal_id === dealId && r.data.chats[0].unread === 1,
       'сортировка: чат с непрочитанным первым у admin');
+    assert(r.data.chats[0].pending_reply === 1 && r.data.total_pending_reply === 1,
+      'у admin ответ менеджера отображается как требующий ответа');
 
     /* файл из «Чатов» ложится в документы текущей стадии */
     const photo = Buffer.from('fake-jpeg-bytes').toString('base64');
@@ -133,6 +155,9 @@ async function login(who, loginName, initialPw) {
     assert(css.includes('grid-template-columns:minmax(0,1fr)') &&
       css.includes('font-size:16px'),
       'мобильные формы используют адаптивные колонки и корректный размер полей ввода');
+    assert(app.includes('chatReceiptMarkup') && app.includes('data-message-receipt=') &&
+      css.includes('.chat-receipt.read') && css.includes('.chat-reply-badge'),
+      'интерфейс содержит отметки доставки/прочтения и отдельный счётчик ответа');
 
     console.log('CHATS TEST PASSED');
   } finally {
