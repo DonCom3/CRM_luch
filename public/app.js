@@ -13,7 +13,7 @@ const localDateKey = (date = new Date()) => {
 const addDateDays = (dateKey, days) =>
   new Date(Date.parse(`${dateKey}T00:00:00.000Z`) + days * 864e5).toISOString().slice(0,10);
 const STAGE_LABELS = { new:'Новая заявка', survey:'Обследование', proposal:'КП и смета', contract:'Договор',
-  work:'Работы', done:'Сдан в МЧС', refusal:'Отказ' };
+  work:'Работы', done:'Сдан заказчику', refusal:'Отказ' };
 const SALES_STAGE_LABELS = { first_contact:'Первое касание', contacted:'Контакт установлен', needs:'Выявление потребности', meeting:'Встреча / обследование', proposal:'Подготовка КП', negotiation:'Переговоры', won:'Сделка заключена', lost:'Отказ' };
 const DOC_LABELS = { plan:'План объекта', photo:'Фото', proposal:'КП', contract:'Договор', acts:'Акты' };
 const KIND_LABELS = { call:'Звонок', meeting:'Встреча', comment:'Комментарий' };
@@ -1687,7 +1687,7 @@ async function viewAnalytics() {
     <div class="j-kpis">
       ${[['active', active.length, '', 'объектов в работе'], ['funnel', funnelSum, 'money', 'сумма воронки'],
          ['debt', debtSum, 'money', 'долги по договорам'], ['receivable', receivable, 'money', 'к получению по договорам'],
-         ['stalled', stalled.length, '', 'зависших объектов'], ['conversion', conversion, 'percent', 'конверсия в сдачу МЧС'], ['tasks', tasksToday, '', 'задач на сегодня']]
+         ['stalled', stalled.length, '', 'зависших объектов'], ['conversion', conversion, 'percent', 'конверсия в сдачу объектов'], ['tasks', tasksToday, '', 'задач на сегодня']]
         .map(([k, v, fmt, l]) => `<div class="j-kpi glass"><div class="j-num j-kpi-v" data-anim-key="j-${k}" data-anim-num="${v}" ${fmt ? `data-anim-fmt="${fmt}"` : ''}>${fmt === 'money' ? money(v) : fmt === 'percent' ? v + '%' : v}</div><div class="muted">${l}</div></div>`).join('')}
     </div>
     <div class="j-grid">
