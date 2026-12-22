@@ -520,25 +520,33 @@ function viewFunnel() {
     (!onlyStalled || d.stalled);
   const deals = S.deals.filter(d => objectStages.includes(d.stage) && matchesFilters(d));
   const legacyDeals = S.deals.filter(d => ['new','survey','proposal'].includes(d.stage) && matchesFilters(d));
-  $('#view').innerHTML = `<div class="section-intro"><div><h2>Объекты</h2><p>Здесь ведём только подписанные договоры: от передачи в исполнение до сдачи и закрытия.</p></div></div>
-    <div class="toolbar"><select id="f-service"><option value="">Все услуги</option>${S.meta.services.map(s=>`<option ${s===filterService?'selected':''}>${esc(s)}</option>`).join('')}
-      <option value="__none__" ${filterService==='__none__'?'selected':''}>Без услуги</option></select>
-      <label style="margin:0"><input type="checkbox" id="f-stalled" style="width:auto" ${onlyStalled?'checked':''}> Только зависшие</label></div>
+  $('#view').innerHTML = `<section class="objects-page">
+    <header class="objects-header">
+      <div class="objects-heading"><h2>Объекты</h2><p>Подписанные договоры: контроль исполнения, сроков и сдачи работ.</p></div>
+    </header>
+    <div class="objects-filters" aria-label="Фильтры объектов">
+      <label class="objects-service-filter" for="f-service"><span>Услуга</span><select id="f-service"><option value="">Все услуги</option>${S.meta.services.map(s=>`<option value="${esc(s)}" ${s===filterService?'selected':''}>${esc(s)}</option>`).join('')}
+        <option value="__none__" ${filterService==='__none__'?'selected':''}>Без услуги</option></select></label>
+      <label class="objects-stalled-filter"><input type="checkbox" id="f-stalled" ${onlyStalled?'checked':''}> <span>Только зависшие</span></label>
+    </div>
     ${legacyDeals.length ? `<section class="legacy-deals"><div class="legacy-deals-head"><b>Старые заявки до договора</b><span>${legacyDeals.length} · сохранены из прежней версии CRM</span></div>
       <p>Эти записи созданы до разделения продаж и исполнения. Они не перенесены автоматически, чтобы не менять историю. Откройте запись, чтобы посмотреть данные.</p>
       <div class="legacy-deals-list">${legacyDeals.map(d=>`<button type="button" class="legacy-deal" data-legacy-deal="${d.id}"><span><b>${esc(d.title)}</b><small>${esc(clientName(d.client_id))} · ${STAGE_LABELS[d.stage]}</small></span><b>${money(d.amount)}</b></button>`).join('')}</div>
     </section>` : ''}
-    <div class="stage-chips">${objectStages.map(stage=>`<button data-mstage="${stage}" class="${mobileStage===stage?'active':''}">${STAGE_LABELS[stage]} · ${deals.filter(d=>d.stage===stage).length}</button>`).join('')}</div>
-    <div class="kanban object-kanban">${objectStages.map(stage=>{const col=deals.filter(d=>d.stage===stage);return `<div class="col glass ${mobileStage===stage?'mobile-active':''}">
-      <h3>${STAGE_LABELS[stage]} <span class="sum">${col.length} · ${money(col.reduce((sum,d)=>sum+(d.amount||0),0))}</span></h3>
-      ${col.map(d=>`<button type="button" class="card glass object-card ${d.stalled?'stalled':''} ${d.id===glowDealId?'card-glow':''}" data-deal="${d.id}">
-        <span class="t">${esc(d.title)}${d.unread?`<span class="unread-badge" title="Непрочитанные сообщения в чате объекта">${d.unread}</span>`:''}</span>
-        <span class="m">${esc(clientName(d.client_id))}</span><span class="m">${d.service?`<span class="badge">${esc(d.service)}</span>`:'<span class="badge red">услуга не указана</span>'}${d.stalled?'<span class="badge red">завис</span>':''}
-        ${d.deadline_alert==='overdue'?'<span class="badge red">срок договора истёк</span>':''}${d.deadline_alert==='soon'?`<span class="badge gold">до конца договора ${d.days_left} дн.</span>`:''}
-        ${d.deadline_alert==='no_date'?'<span class="badge gold">нет даты окончания договора</span>':''}${d.to_pending?`<span class="badge red">ТО не выполнено до ${d.to_month_end}</span>`:''}</span>
-        <span class="m">${esc(d.address)}${d.area?' · '+d.area+' м²':''}</span><span class="m"><b>${money(d.amount)}</b>${d.debt>0?` · долг <span class="overdue">${money(d.debt)}</span>`:''}</span>
-        <span class="m">${d.next_step?'Следующий шаг: '+esc(d.next_step)+(d.next_step_date?' · '+d.next_step_date:''):'<span class="overdue">Не задан следующий шаг</span>'}</span>
-      </button>`).join('')||'<div class="muted">Пока пусто</div>'}</div>`;}).join('')}</div>`;
+    <nav class="stage-chips object-stage-nav" aria-label="Этапы объектов">${objectStages.map(stage=>`<button type="button" data-mstage="${stage}" class="object-stage-button ${mobileStage===stage?'active':''}" aria-pressed="${mobileStage===stage}"><span>${STAGE_LABELS[stage]}</span><b>${deals.filter(d=>d.stage===stage).length}</b></button>`).join('')}</nav>
+    <div class="kanban object-kanban">${objectStages.map(stage=>{const col=deals.filter(d=>d.stage===stage);return `<section class="col glass ${mobileStage===stage?'mobile-active':''}" aria-label="${STAGE_LABELS[stage]}">
+      <div class="object-column-head"><h3>${STAGE_LABELS[stage]}</h3><span class="sum">${col.length} · ${money(col.reduce((sum,d)=>sum+(d.amount||0),0))}</span></div>
+      ${col.map(d=>`<button type="button" class="card glass object-card ${d.stalled?'stalled':''} ${d.id===glowDealId?'card-glow':''}" data-deal="${d.id}" aria-label="Открыть объект: ${esc(d.title)}">
+        <span class="object-card-top"><span class="object-card-title">${esc(d.title)}</span>${d.unread?`<span class="unread-badge" title="Непрочитанные сообщения в чате объекта">${d.unread}</span>`:''}</span>
+        <span class="object-card-client">${esc(clientName(d.client_id))}</span>
+        <span class="object-card-badges">${d.service?`<span class="badge">${esc(d.service)}</span>`:'<span class="badge red">услуга не указана</span>'}${d.stalled?'<span class="badge red">завис</span>':''}
+          ${d.deadline_alert==='overdue'?'<span class="badge red">срок договора истёк</span>':''}${d.deadline_alert==='soon'?`<span class="badge gold">до конца договора ${d.days_left} дн.</span>`:''}
+          ${d.deadline_alert==='no_date'?'<span class="badge gold">нет даты окончания договора</span>':''}${d.to_pending?`<span class="badge red">ТО не выполнено до ${d.to_month_end}</span>`:''}</span>
+        <span class="object-card-location">${esc(d.address||'Адрес не указан')}${d.area?' · '+d.area+' м²':''}</span>
+        <span class="object-card-finance"><b>${money(d.amount)}</b>${d.debt>0?`<span class="overdue">Долг: ${money(d.debt)}</span>`:''}</span>
+        <span class="object-card-next">${d.next_step?'Следующий шаг: '+esc(d.next_step)+(d.next_step_date?' · '+d.next_step_date:''):'<span class="overdue">Не задан следующий шаг</span>'}</span>
+      </button>`).join('')||'<div class="muted object-empty">На этом этапе пока нет объектов</div>'}</section>`;}).join('')}</div>
+  </section>`;
   document.querySelectorAll('[data-mstage]').forEach(b=>b.onclick=()=>{mobileStage=b.dataset.mstage;viewFunnel();});
   $('#f-service').onchange=e=>{filterService=e.target.value;viewFunnel();};
   $('#f-stalled').onchange=e=>{onlyStalled=e.target.checked;viewFunnel();};
@@ -1423,16 +1431,16 @@ async function viewSupply(force = false) {
 function viewClients() {
   const q=clientQuery.toLowerCase(), list=S.clients.filter(c=>!q||[c.name,c.contact,c.phone,c.email].join(' ').toLowerCase().includes(q));
   $('#view').innerHTML=`<section class="clients-page">
-    <div class="clients-header">
+    <header class="clients-header">
       <div class="clients-heading"><h2>Клиенты</h2><p>Единая база заказчиков, продаж и объектов компании.</p></div>
-      <button class="primary clients-add" id="new-client">+ Новый клиент</button>
-    </div>
+      <button type="button" class="primary clients-add" id="new-client">+ Новый клиент</button>
+    </header>
     <div class="toolbar clients-tools">
-      <input id="c-q" type="search" aria-label="Поиск клиентов" placeholder="Найти клиента по названию, контакту или телефону" value="${esc(clientQuery)}">
+      <input id="c-q" type="search" aria-label="Поиск клиентов" placeholder="Поиск по названию, контакту или телефону" value="${esc(clientQuery)}">
     </div>
-    <div class="list glass clients-list">${list.map(c=>{const ls=(S.leads||[]).filter(l=>l.client_id===c.id),ds=S.deals.filter(d=>d.client_id===c.id);return `<button type="button" class="row client-row" data-c-open="${c.id}">
-      <span class="client-main"><b>${esc(c.name)}</b><span class="muted">${esc(c.contact)} · ${esc(c.phone)} · ${esc(c.email)}</span>${c.note?`<span class="muted">${esc(c.note)}</span>`:''}</span>
-      <span class="client-counts"><span>${ls.length} продаж</span><span>${ds.length} объектов</span></span><span class="client-open">Открыть <span aria-hidden="true">→</span></span></button>`;}).join('')||'<div class="clients-empty"><b>Клиентов пока нет</b><span>Добавьте первого заказчика, чтобы вести его продажи и объекты в одном месте.</span></div>'}</div>
+    <div class="list glass clients-list">${list.map(c=>{const ls=(S.leads||[]).filter(l=>l.client_id===c.id),ds=S.deals.filter(d=>d.client_id===c.id);return `<button type="button" class="row client-row" data-c-open="${c.id}" aria-label="Открыть карточку клиента: ${esc(c.name)}">
+      <span class="client-main"><b class="client-name">${esc(c.name)}</b><span class="client-contact">${[c.contact,c.phone,c.email].filter(Boolean).map(esc).join(' · ')||'Контактные данные не указаны'}</span>${c.note?`<span class="client-note">${esc(c.note)}</span>`:''}</span>
+      <span class="client-counts"><span>${ls.length} продаж</span><span>${ds.length} объектов</span></span><span class="client-open">Открыть карточку <span aria-hidden="true">→</span></span></button>`;}).join('')||'<div class="clients-empty"><b>Клиентов пока нет</b><span>Добавьте первого заказчика, чтобы вести его продажи и объекты в одном месте.</span></div>'}</div>
   </section>`;
   $('#new-client').onclick=()=>clientForm();
   $('#c-q').oninput=e=>{clientQuery=e.target.value;const pos=e.target.selectionStart;viewClients();const input=$('#c-q');input.focus();input.setSelectionRange(pos,pos);};
