@@ -251,6 +251,8 @@ ${tab === 'funnel' ? `<div class="stats">
       stopChatPolling();
       chatState = null;
       if (chatsTimer) { clearInterval(chatsTimer); chatsTimer = null; }
+      if (chatBadgeTimer) { clearInterval(chatBadgeTimer); chatBadgeTimer = null; }
+      chatsPendingReplyTotal = null;
       if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null; }
       me = null; renderAuth();
     }
@@ -265,6 +267,7 @@ ${tab === 'funnel' ? `<div class="stats">
   });
   bindAnimSwitch();
   updateChatsBadge();
+  startChatBadgePolling();
   const activeTabBtn = document.querySelector('.tabs button.active');
   if (activeTabBtn && tabChanged) activeTabBtn.classList.add('glow-in');
   if (activeTabBtn && window.innerWidth <= 760) activeTabBtn.scrollIntoView({ block: 'nearest', inline: 'center' });
@@ -1814,17 +1817,45 @@ async function viewUsers() {
 /* ---------- вкладка «Чаты»: все чаты объектов в одном месте ----------
    Это тот же чат сделки (deal_messages): сообщения из вкладки видны в
    карточке объекта и наоборот, файлы ложатся в документы стадии. */
-let prevChatsBadgeTotal = null;
+let prevChatsBadgeTotal = null, chatsPendingReplyTotal = null, chatBadgeTimer = null;
 function updateChatsBadge() {
   const el = $('#chats-badge');
   if (!el || !S) return;
-  const total = (S.deals || []).reduce((s, d) => s + (d.unread || 0), 0);
+  const total = chatsPendingReplyTotal === null
+    ? (S.deals || []).reduce((sum, d) => sum + (d.pending_reply || 0), 0)
+    : chatsPendingReplyTotal;
   el.hidden = !total;
   el.textContent = total > 99 ? '99+' : total;
+  el.title = total ? `Сообщений, требующих ответа: ${total}` : 'Нет сообщений, требующих ответа';
   if (prevChatsBadgeTotal !== null && total > prevChatsBadgeTotal && animMode !== 'off') {
     el.classList.remove('badge-pop'); void el.offsetWidth; el.classList.add('badge-pop');
   }
   prevChatsBadgeTotal = total;
+}
+async function refreshChatBadge() {
+  try {
+    const r = await api('/api/chats');
+    chatsPendingReplyTotal = Number(r.total_pending_reply) || 0;
+    updateChatsBadge();
+  } catch { /* счётчик не должен блокировать работу CRM */ }
+}
+function startChatBadgePolling() {
+  if (chatBadgeTimer) return;
+  refreshChatBadge();
+  chatBadgeTimer = setInterval(refreshChatBadge, 15000);
+}
+function chatReceiptMarkup(receipt) {
+  const delivered = Number(receipt?.delivered_count) || 0;
+  const read = Number(receipt?.read_count) || 0;
+  const total = Number(receipt?.recipient_count) || 0;
+  const fullyRead = total > 0 && read >= total;
+  const hasDelivery = delivered > 0;
+  const symbol = hasDelivery ? '✓✓' : '✓';
+  const state = fullyRead ? 'read' : hasDelivery ? 'delivered' : 'sent';
+  const title = total
+    ? `Доставлено: ${delivered} из ${total}. Прочитано: ${read} из ${total}`
+    : 'Отправлено';
+  return { symbol, state, title };
 }
 function chatListTime(iso) {
   if (!iso) return '';
@@ -1849,13 +1880,16 @@ function renderChatsItems() {
     const preview = last
       ? `${esc(last.login)}: ${last.text ? esc(last.text) : '📎 ' + esc(last.file_name || 'файл')}`
       : 'Пока нет сообщений — напишите первым';
+    const lastReceipt = last?.login === me.login ? chatReceiptMarkup(last) : null;
     return `<button class="chat-item ${c.deal_id === activeChatId ? 'active' : ''}" data-chat-deal="${c.deal_id}">
       <span class="chat-item-top"><b>${esc(c.title)}</b>
         <span class="chat-item-time">${chatListTime(last?.created_at)}</span></span>
       <span class="chat-item-meta">${esc(c.client_name || 'без клиента')}${c.service ? ' · ' + esc(c.service) : ''}
         <span class="badge">${STAGE_LABELS[c.stage] || esc(c.stage)}</span></span>
       <span class="chat-item-last"><span class="chat-item-preview ${c.unread ? 'unread' : ''}">${preview}</span>
-        ${c.unread ? `<span class="unread-badge">${c.unread > 99 ? '99+' : c.unread}</span>` : ''}</span>
+        ${lastReceipt ? `<span class="chat-preview-receipt ${lastReceipt.state}" title="${esc(lastReceipt.title)}">${lastReceipt.symbol}</span>` : ''}
+        ${c.pending_reply ? `<span class="chat-reply-badge" title="Сообщений, требующих ответа">${c.pending_reply > 99 ? '99+' : c.pending_reply} ответить</span>` : ''}
+        ${c.unread ? `<span class="unread-badge" title="Непрочитанные">${c.unread > 99 ? '99+' : c.unread}</span>` : ''}</span>
       <span class="chat-item-people">${people.slice(0, 4).map(login =>
         `<span class="avatar sm" title="${esc(login)}">${initials(login)}</span>`).join('')}
         ${people.length > 4 ? `<span class="muted">+${people.length - 4}</span>` : ''}
@@ -1872,6 +1906,7 @@ async function refreshChatsList() {
   try {
     const r = await api('/api/chats');
     chatsData = r.chats;
+    chatsPendingReplyTotal = Number(r.total_pending_reply) || 0;
     for (const c of chatsData) {
       const sd = S.deals.find(x => x.id === c.deal_id);
       if (sd) sd.unread = c.unread;
@@ -1938,6 +1973,7 @@ async function viewChats() {
   try {
     const r = await api('/api/chats');
     chatsData = r.chats;
+    chatsPendingReplyTotal = Number(r.total_pending_reply) || 0;
     for (const c of chatsData) {
       const sd = S.deals.find(x => x.id === c.deal_id);
       if (sd) sd.unread = c.unread;
@@ -2022,6 +2058,7 @@ function chatMessageHtml(msg, prevDate, isNew = false) {
   const sep = dateKey !== prevDate
     ? `<div class="chat-date">${dateKey === todayKey ? 'Сегодня' : dateKey === yKey ? 'Вчера' : dateKey}</div>` : '';
   const mine = msg.login === me.login;
+  const receipt = mine ? chatReceiptMarkup(msg) : null;
   const file = msg.file_id && msg.file_name
     ? `<div class="chat-file"><a href="#" data-chat-file="${msg.file_id}">📎 ${esc(msg.file_name)}</a>
        <span class="muted">${Math.max(1, Math.round((msg.file_size || 0) / 1024))} КБ</span></div>` : '';
@@ -2031,7 +2068,8 @@ function chatMessageHtml(msg, prevDate, isNew = false) {
       ${mine ? '' : `<div class="chat-author">${esc(msg.login)}</div>`}
       ${msg.text ? `<div class="chat-text">${esc(msg.text).replace(/\n/g, '<br>')}</div>` : ''}
       ${file}
-      <div class="chat-time">${dt.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Moscow' })}</div>
+      <div class="chat-time"><span>${dt.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Moscow' })}</span>
+        ${receipt ? `<span class="chat-receipt ${receipt.state}" data-message-receipt="${msg.id}" title="${esc(receipt.title)}" aria-label="${esc(receipt.title)}">${receipt.symbol}</span>` : ''}</div>
     </div></div>` };
 }
 function appendChatMessages(messages, deal) {
@@ -2064,6 +2102,31 @@ function appendChatMessages(messages, deal) {
     };
   });
 }
+function applyChatReceiptUpdates(updates) {
+  for (const receipt of updates || []) {
+    const el = document.querySelector(`[data-message-receipt="${receipt.id}"]`);
+    if (!el) continue;
+    const view = chatReceiptMarkup(receipt);
+    el.textContent = view.symbol;
+    el.title = view.title;
+    el.setAttribute('aria-label', view.title);
+    el.className = `chat-receipt ${view.state}`;
+  }
+}
+async function markChatRead(active = chatState) {
+  if (!active || active.reading || !active.lastId || chatState !== active) return;
+  active.reading = true;
+  try {
+    await api(`/api/deals/${active.dealId}/read`, {
+      method: 'POST', body: { last_read_message_id: active.lastId }
+    });
+    const sd = S.deals.find(x => x.id === active.dealId);
+    if (sd) sd.unread = 0;
+    updateChatsBadge();
+    if (tab === 'chats') refreshChatsList();
+  } catch { /* повторная отметка произойдёт при следующем скролле/опросе */ }
+  finally { if (chatState === active) active.reading = false; }
+}
 async function pollChat(deal, first = false) {
   if (!chatState || chatState.dealId !== deal.id || chatState.polling) return;
   const activeChat = chatState;
@@ -2076,14 +2139,14 @@ async function pollChat(deal, first = false) {
     if (chatState !== activeChat) return;
     if (r.messages.length) {
       appendChatMessages(r.messages, deal);
-      if (stick) scrollChatBottom();
-      await api(`/api/deals/${deal.id}/read`, { method: 'POST', body: { last_read_message_id: activeChat.lastId } });
-      const sd = S.deals.find(x => x.id === deal.id); if (sd) sd.unread = 0;
-      updateChatsBadge();
-      if (tab === 'chats') refreshChatsList();
+      if (stick) {
+        scrollChatBottom();
+        await markChatRead(activeChat);
+      }
     } else if (first) {
       box.innerHTML = '<div class="muted" style="padding:12px">Пока пусто. Напишите первое сообщение команде по этому объекту.</div>';
     }
+    applyChatReceiptUpdates(r.receipt_updates);
     if (first) activeChat.loaded = true;
     if (JSON.stringify(r.participants) !== JSON.stringify(activeChat.participants)) {
       activeChat.participants = r.participants; renderParticipants(deal); renderAddParticipant(deal);
@@ -2095,6 +2158,10 @@ function initChat(dealId, deal, participants, canChat, canManage) {
   chatState = { dealId, lastId: 0, lastDate: '', participants, canManage };
   renderParticipants(deal);
   renderAddParticipant(deal);
+  const messagesBox = $('#chat-messages');
+  if (messagesBox) messagesBox.onscroll = () => {
+    if (chatNearBottom(messagesBox)) markChatRead(chatState);
+  };
   const peopleBtn = $('#chat-people-btn');
   if (peopleBtn) peopleBtn.onclick = () => {
     const panel = $('#chat-people');
