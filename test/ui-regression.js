@@ -214,9 +214,9 @@ assert.match(app, /class="clients-page"[\s\S]{0,500}class="toolbar clients-tools
   'страница клиентов использует собственную компактную панель поиска');
 assert.match(app, /id="c-q" type="search" aria-label="Поиск клиентов"/,
   'поиск клиентов имеет семантический тип и доступное имя');
-assert.match(css, /#view \.clients-tools #c-q\{[\s\S]{0,260}height:40px;min-height:40px/ ,
+assert.match(styles, /#view \.clients-tools #c-q\{[\s\S]{0,260}height:40px;min-height:40px/ ,
   'поле поиска клиентов имеет обычную фиксированную высоту');
-assert.match(css, /@media\(max-width:560px\)[\s\S]*?#view \.toolbar\.clients-tools>\*\{flex:0 1 420px/,
+assert.match(styles, /@media\(max-width:560px\)[\s\S]*?#view \.toolbar\.clients-tools>\*\{flex:0 1 420px/,
   'поиск не растягивается правилами общего мобильного тулбара');
-assert.match(css, /#view \.clients-list \.client-counts>span\{[\s\S]{0,240}border-radius:5px/,
+assert.match(styles, /#view \.clients-list \.client-counts>span\{[\s\S]{0,240}border-radius:5px/,
   'счётчики клиентов оформлены компактными метками');
