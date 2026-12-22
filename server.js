@@ -87,7 +87,16 @@ CREATE TABLE IF NOT EXISTS deal_deliveries(
   deal_id INTEGER NOT NULL REFERENCES deals(id), login TEXT NOT NULL,
   last_delivered_message_id INTEGER NOT NULL DEFAULT 0, delivered_at TEXT,
   PRIMARY KEY(deal_id, login));
+CREATE TABLE IF NOT EXISTS task_participants(task_id INTEGER NOT NULL REFERENCES tasks(id), login TEXT NOT NULL, added_by TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY(task_id,login));
+CREATE TABLE IF NOT EXISTS chat_threads(id INTEGER PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('direct','task')), title TEXT NOT NULL DEFAULT '', task_id INTEGER REFERENCES tasks(id), direct_key TEXT UNIQUE, created_by TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT);
+CREATE TABLE IF NOT EXISTS chat_thread_members(thread_id INTEGER NOT NULL REFERENCES chat_threads(id), login TEXT NOT NULL, added_by TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY(thread_id,login));
+CREATE TABLE IF NOT EXISTS chat_thread_files(id INTEGER PRIMARY KEY, thread_id INTEGER NOT NULL REFERENCES chat_threads(id), filename TEXT NOT NULL, mime TEXT DEFAULT '', size INTEGER NOT NULL DEFAULT 0, data BLOB NOT NULL, uploaded_by TEXT NOT NULL, created_at TEXT NOT NULL, deleted_at TEXT);
+CREATE TABLE IF NOT EXISTS chat_thread_messages(id INTEGER PRIMARY KEY, thread_id INTEGER NOT NULL REFERENCES chat_threads(id), login TEXT NOT NULL, text TEXT DEFAULT '', file_id INTEGER REFERENCES chat_thread_files(id), created_at TEXT NOT NULL, deleted_at TEXT);
+CREATE TABLE IF NOT EXISTS chat_thread_reads(thread_id INTEGER NOT NULL REFERENCES chat_threads(id), login TEXT NOT NULL, last_read_message_id INTEGER NOT NULL DEFAULT 0, read_at TEXT, PRIMARY KEY(thread_id,login));
+CREATE TABLE IF NOT EXISTS chat_thread_deliveries(thread_id INTEGER NOT NULL REFERENCES chat_threads(id), login TEXT NOT NULL, last_delivered_message_id INTEGER NOT NULL DEFAULT 0, delivered_at TEXT, PRIMARY KEY(thread_id,login));
 CREATE INDEX IF NOT EXISTS idx_deal_messages_chat ON deal_messages(deal_id, id, deleted_at);
+CREATE INDEX IF NOT EXISTS idx_thread_messages_chat ON chat_thread_messages(thread_id,id,deleted_at);
+CREATE INDEX IF NOT EXISTS idx_thread_members_login ON chat_thread_members(login,thread_id);
 CREATE TABLE IF NOT EXISTS suppliers(
   id INTEGER PRIMARY KEY, name TEXT NOT NULL, contact TEXT DEFAULT '',
   phone TEXT DEFAULT '', email TEXT DEFAULT '', note TEXT DEFAULT '',
@@ -652,9 +661,60 @@ function chatsList(user) {
     ((b.unread > 0) - (a.unread > 0)) ||
     String(b.last_message?.created_at || '').localeCompare(String(a.last_message?.created_at || '')) ||
     String(b.updated_at || '').localeCompare(String(a.updated_at || '')));
+  const extra=chatThreadsList(user).chats;
+  chats.push(...extra);
+  chats.sort((a,b)=>((b.unread>0)-(a.unread>0)) || String(b.last_message?.created_at||'').localeCompare(String(a.last_message?.created_at||'')) || String(b.updated_at||'').localeCompare(String(a.updated_at||'')));
   return { chats, total_unread: chats.reduce((s, c) => s + c.unread, 0),
     total_pending_reply: chats.reduce((s, c) => s + c.pending_reply, 0) };
 }
+
+function threadMembers(threadId) {
+  return db.prepare('SELECT m.login,m.added_by,m.created_at FROM chat_thread_members m JOIN users u ON u.login=m.login AND u.disabled=0 WHERE m.thread_id=? ORDER BY m.created_at,m.login').all(threadId);
+}
+function canAccessThread(user,threadId) {
+  if(db.prepare('SELECT 1 FROM chat_thread_members WHERE thread_id=? AND login=?').get(threadId,user.login))return true;
+  const thread=db.prepare('SELECT kind FROM chat_threads WHERE id=? AND deleted_at IS NULL').get(threadId);
+  return user.role==='admin' && !!thread && thread.kind==='task';
+}
+function threadUnread(user,threadId) {
+  const r=db.prepare('SELECT last_read_message_id FROM chat_thread_reads WHERE thread_id=? AND login=?').get(threadId,user.login);
+  return db.prepare('SELECT COUNT(*) AS n FROM chat_thread_messages WHERE thread_id=? AND deleted_at IS NULL AND id>? AND login<>?')
+    .get(threadId,r?r.last_read_message_id:0,user.login).n;
+}
+function threadPendingReply(user,threadId) {
+  const last=db.prepare('SELECT COALESCE(MAX(id),0) AS n FROM chat_thread_messages WHERE thread_id=? AND deleted_at IS NULL AND login=?')
+    .get(threadId,user.login).n;
+  return db.prepare('SELECT COUNT(*) AS n FROM chat_thread_messages WHERE thread_id=? AND deleted_at IS NULL AND id>? AND login<>?')
+    .get(threadId,last,user.login).n;
+}
+function threadReceiptSummary(threadId,messageId,sender) {
+  const members=threadMembers(threadId).map(x=>x.login).filter(x=>x!==sender);
+  if(!members.length)return {delivered_count:0,read_count:0,recipient_count:0};
+  const marks=members.map(()=>'?').join(',');
+  const delivered=db.prepare('SELECT login,last_delivered_message_id FROM chat_thread_deliveries WHERE thread_id=? AND login IN ('+marks+')').all(threadId,...members);
+  const read=db.prepare('SELECT login,last_read_message_id FROM chat_thread_reads WHERE thread_id=? AND login IN ('+marks+')').all(threadId,...members);
+  return {delivered_count:delivered.filter(x=>x.last_delivered_message_id>=messageId).length,
+    read_count:read.filter(x=>x.last_read_message_id>=messageId).length,recipient_count:members.length};
+}
+function chatThreadsList(user) {
+  const rows=db.prepare('SELECT t.*,task.title AS task_title,task.due_date FROM chat_threads t LEFT JOIN tasks task ON task.id=t.task_id WHERE t.deleted_at IS NULL ORDER BY t.updated_at DESC')
+    .all().filter(t=>canAccessThread(user,t.id));
+  const chats=rows.map(t=>{
+    const members=threadMembers(t.id).map(x=>x.login);
+    const last=db.prepare('SELECT m.id,m.login,m.text,m.created_at,m.file_id,f.filename AS file_name,f.size AS file_size FROM chat_thread_messages m LEFT JOIN chat_thread_files f ON f.id=m.file_id AND f.deleted_at IS NULL WHERE m.thread_id=? AND m.deleted_at IS NULL ORDER BY m.id DESC LIMIT 1').get(t.id);
+    const title=t.kind==='task'?(t.task_title||t.title):members.filter(x=>x!==user.login).join(', ');
+    return {kind:'thread',chat_key:'thread:'+t.id,thread_id:t.id,thread_kind:t.kind,title,
+      task_id:t.task_id||null,due_date:t.due_date||'',created_by:t.created_by,updated_at:t.updated_at,
+      participants:members,can_manage_participants:false,unread:threadUnread(user,t.id),
+      pending_reply:threadPendingReply(user,t.id),
+      last_message:last?{id:last.id,login:last.login,text:(last.text||'').slice(0,200),file_id:last.file_id,
+        file_name:last.file_name||'',file_size:last.file_size||0,created_at:last.created_at,
+        ...(last.login===user.login?threadReceiptSummary(t.id,last.id,user.login):{})}:null};
+  });
+  return {chats,total_unread:chats.reduce((n,c)=>n+c.unread,0),
+    total_pending_reply:chats.reduce((n,c)=>n+c.pending_reply,0)};
+}
+
 /* ---------- пуш-уведомления: получатели событий ---------- */
 const adminLogins = () => db.prepare("SELECT login FROM users WHERE role='admin' AND disabled=0").all().map(x => x.login);
 /* Сообщение/стадия по сделке: участники + создатель + admin, кроме автора */
@@ -737,6 +797,13 @@ function canManageClient(user, client) {
     .some(l => l.created_by === user.login);
   return hasDeal || hasLead;
 }
+function isTaskParticipant(taskId, login) { return !!db.prepare('SELECT 1 FROM task_participants WHERE task_id=? AND login=?').get(taskId,login); }
+function canAccessTask(user, task) {
+  if (user.role==='admin' || task.created_by===user.login || isTaskParticipant(task.id,user.login)) return true;
+  if (!task.deal_id) return false;
+  const deal=db.prepare('SELECT * FROM deals WHERE id=? AND deleted_at IS NULL').get(task.deal_id);
+  return !!deal && canAccessDeal(user,deal);
+}
 function state(user) {
   const allDeals = db.prepare('SELECT * FROM deals WHERE deleted_at IS NULL ORDER BY updated_at DESC').all();
   const deals = user.role === 'admin' ? allDeals : allDeals.filter(d => canAccessDeal(user, d));
@@ -746,7 +813,7 @@ function state(user) {
   const clients = db.prepare('SELECT * FROM clients WHERE deleted_at IS NULL ORDER BY name').all()
     .filter(c => user.role === 'admin' || c.created_by === user.login || deals.some(d => d.client_id === c.id) || leads.some(l => l.client_id === c.id));
   const tasks = db.prepare('SELECT * FROM tasks WHERE deleted_at IS NULL ORDER BY done, due_date').all()
-    .filter(t => user.role === 'admin' || t.created_by === user.login || (t.deal_id && visibleDealIds.has(t.deal_id)));
+    .filter(t => canAccessTask(user,t));
   const files = db.prepare('SELECT id,deal_id,stage,filename,mime,size,uploaded_by,created_at FROM deal_files WHERE deleted_at IS NULL ORDER BY created_at').all()
     .filter(f => visibleDealIds.has(f.deal_id));
   return {
@@ -849,6 +916,7 @@ function validateClient(b, existing = {}) {
 async function api(req, res, url) {
   const p = url.pathname;
   const method = req.method;
+  let m;
   if (p === '/api/health') return send(res, 200, { ok: true });
   if (p === '/api/push/public-key' && method === 'GET')
     return send(res, 200, { public_key: push.publicKey });
@@ -927,6 +995,112 @@ async function api(req, res, url) {
 
   if (p === '/api/state' && method === 'GET') return send(res, 200, state(user));
   if (p === '/api/chats' && method === 'GET') return send(res, 200, chatsList(user));
+
+  if (p === '/api/chats' && method === 'POST') {
+    const b=await readBody(req);
+    const kind=b.kind==='task'?'task':b.kind==='direct'?'direct':'';
+    if(!kind)return send(res,400,{error:'Выберите тип чата'});
+    const members=[...new Set((Array.isArray(b.participants)?b.participants:[]).map(x=>str(x,64)).filter(x=>x&&x!==user.login))];
+    if(!members.length)return send(res,400,{error:'Выберите хотя бы одного сотрудника'});
+    if(kind==='direct'&&members.length!==1)return send(res,400,{error:'Личный диалог создаётся с одним сотрудником'});
+    const active=db.prepare('SELECT login FROM users WHERE disabled=0 AND login IN ('+members.map(()=>'?').join(',')+')').all(...members).map(x=>x.login);
+    if(active.length!==members.length)return send(res,400,{error:'Один из выбранных сотрудников недоступен'});
+    const allMembers=[...new Set([user.login,...members])].sort((a,b)=>a.localeCompare(b));
+    const directKey=kind==='direct'?allMembers.join('|'):null;
+    const title=kind==='task'?str(b.title,300):'';
+    const dueDate=kind==='task'?str(b.due_date,32):'';
+    if(kind==='task'&&!title)return send(res,400,{error:'Укажите название задачи'});
+    if(directKey){
+      const existing=db.prepare("SELECT id FROM chat_threads WHERE kind='direct' AND direct_key=? AND deleted_at IS NULL").get(directKey);
+      if(existing)return send(res,200,{id:existing.id,existing:true});
+    }
+    const stamp=now();
+    db.exec('BEGIN IMMEDIATE');
+    try{
+      let taskId=null;
+      if(kind==='task'){
+        const tr=db.prepare('INSERT INTO tasks(title,due_date,created_by,updated_by,created_at,updated_at) VALUES(?,?,?,?,?,?)')
+          .run(title,dueDate,user.login,user.login,stamp,stamp);
+        taskId=Number(tr.lastInsertRowid);
+        const taskMember=db.prepare('INSERT INTO task_participants(task_id,login,added_by,created_at) VALUES(?,?,?,?)');
+        for(const login of allMembers)taskMember.run(taskId,login,user.login,stamp);
+      }
+      const cr=db.prepare('INSERT INTO chat_threads(kind,title,task_id,direct_key,created_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?)')
+        .run(kind,title,taskId,directKey,user.login,stamp,stamp);
+      const threadId=Number(cr.lastInsertRowid);
+      const add=db.prepare('INSERT INTO chat_thread_members(thread_id,login,added_by,created_at) VALUES(?,?,?,?)');
+      for(const login of allMembers)add.run(threadId,login,user.login,stamp);
+      audit(user.login,'create','chat_thread',threadId,kind==='task'?'Создан чат задачи «'+title+'» и задача №'+taskId:'Создан личный диалог с '+members[0]);
+      db.exec('COMMIT');
+      push.notifyAsync(members,{title:kind==='task'?'Новая задача и чат':'Новый личный диалог',
+        body:kind==='task'?title+' · создал '+user.login:user.login+' начал с вами диалог',url:'/',tag:'thread-'+threadId});
+      return send(res,201,{id:threadId,task_id:taskId});
+    }catch(error){db.exec('ROLLBACK');throw error;}
+  }
+  m=p.match(/^\/api\/chat-threads\/(\d+)\/messages$/);
+  if(m&&(method==='GET'||method==='POST')){
+    const id=Number(m[1]),thread=db.prepare('SELECT * FROM chat_threads WHERE id=? AND deleted_at IS NULL').get(id);
+    if(!thread)return send(res,404,{error:'Чат не найден'});
+    if(!canAccessThread(user,id))return send(res,403,{error:'Нет доступа к этому чату'});
+    if(method==='GET'){
+      const after=Number(url.searchParams.get('after')||0);
+      const rows=db.prepare('SELECT m.id,m.login,m.text,m.created_at,m.file_id,m.file_id AS thread_file_id,f.filename AS file_name,f.size AS file_size FROM chat_thread_messages m LEFT JOIN chat_thread_files f ON f.id=m.file_id AND f.deleted_at IS NULL WHERE m.thread_id=? AND m.deleted_at IS NULL AND m.id>? ORDER BY m.id ASC LIMIT 1000').all(id,after);
+      if(rows.length)db.prepare('INSERT INTO chat_thread_deliveries(thread_id,login,last_delivered_message_id,delivered_at) VALUES(?,?,?,?) ON CONFLICT(thread_id,login) DO UPDATE SET last_delivered_message_id=MAX(chat_thread_deliveries.last_delivered_message_id,excluded.last_delivered_message_id),delivered_at=excluded.delivered_at')
+        .run(id,user.login,rows[rows.length-1].id,now());
+      const own=db.prepare('SELECT id FROM chat_thread_messages WHERE thread_id=? AND login=? AND deleted_at IS NULL ORDER BY id DESC LIMIT 1000').all(id,user.login);
+      return send(res,200,{messages:rows,receipt_updates:own.map(x=>({id:x.id,...threadReceiptSummary(id,x.id,user.login)})),
+        participants:threadMembers(id),can_manage_participants:false,thread:{id,kind:thread.kind,title:thread.title,task_id:thread.task_id}});
+    }
+    const b=await readBody(req,16e6),text=str(b.text,4000);
+    let fileId=null,fileName='';
+    if(b.file&&b.file.data_base64){
+      fileName=str(b.file.filename,200).replace(/[\\\\/]/g,'_');
+      const ext=(fileName.split('.').pop()||'').toLowerCase();
+      const allowed=['pdf','doc','docx','xls','xlsx','jpg','jpeg','png','zip','dwg','txt','html'];
+      if(!fileName||!allowed.includes(ext))return send(res,400,{error:'Недопустимый тип файла'});
+      const data=Buffer.from(String(b.file.data_base64),'base64');
+      if(!data.length)return send(res,400,{error:'Файл пустой'});
+      if(data.length>10*1024*1024)return send(res,400,{error:'Файл больше 10 МБ'});
+      const fr=db.prepare('INSERT INTO chat_thread_files(thread_id,filename,mime,size,data,uploaded_by,created_at) VALUES(?,?,?,?,?,?,?)')
+        .run(id,fileName,str(b.file.mime,100),data.length,data,user.login,now());
+      fileId=Number(fr.lastInsertRowid);
+    }
+    if(!text&&!fileId)return send(res,400,{error:'Пустое сообщение'});
+    const stamp=now();
+    const mr=db.prepare('INSERT INTO chat_thread_messages(thread_id,login,text,file_id,created_at) VALUES(?,?,?,?,?)')
+      .run(id,user.login,text,fileId,stamp);
+    const msgId=Number(mr.lastInsertRowid);
+    db.prepare('INSERT INTO chat_thread_reads(thread_id,login,last_read_message_id,read_at) VALUES(?,?,?,?) ON CONFLICT(thread_id,login) DO UPDATE SET last_read_message_id=excluded.last_read_message_id,read_at=excluded.read_at')
+      .run(id,user.login,msgId,stamp);
+    db.prepare('UPDATE chat_threads SET updated_at=? WHERE id=?').run(stamp,id);
+    audit(user.login,'create','chat_thread_message',msgId,'Сообщение в чате №'+id+(fileName?' с файлом «'+fileName+'»':''));
+    const to=threadMembers(id).map(x=>x.login).filter(x=>x!==user.login);
+    if(to.length)push.notifyAsync(to,{title:thread.kind==='task'?'Чат задачи':(thread.title||'Личный диалог'),
+      body:user.login+': '+(text?text.slice(0,140):'прикрепил файл «'+fileName+'»'),url:'/',tag:'thread-'+id});
+    return send(res,201,{id:msgId,file_id:fileId});
+  }
+  m=p.match(/^\/api\/chat-threads\/(\d+)\/read$/);
+  if(m&&method==='POST'){
+    const id=Number(m[1]),thread=db.prepare('SELECT id FROM chat_threads WHERE id=? AND deleted_at IS NULL').get(id);
+    if(!thread)return send(res,404,{error:'Чат не найден'});
+    if(!canAccessThread(user,id))return send(res,403,{error:'Нет доступа к этому чату'});
+    const b=await readBody(req),max=db.prepare('SELECT COALESCE(MAX(id),0) AS n FROM chat_thread_messages WHERE thread_id=? AND deleted_at IS NULL').get(id).n;
+    const last=Math.min(Number(b.last_read_message_id)||max,max);
+    db.prepare('INSERT INTO chat_thread_reads(thread_id,login,last_read_message_id,read_at) VALUES(?,?,?,?) ON CONFLICT(thread_id,login) DO UPDATE SET last_read_message_id=MAX(chat_thread_reads.last_read_message_id,excluded.last_read_message_id),read_at=excluded.read_at')
+      .run(id,user.login,last,now());
+    return send(res,200,{ok:true,unread:threadUnread(user,id)});
+  }
+  m=p.match(/^\/api\/thread-files\/(\d+)$/);
+  if(m&&method==='GET'){
+    const file=db.prepare('SELECT * FROM chat_thread_files WHERE id=? AND deleted_at IS NULL').get(Number(m[1]));
+    if(!file)return send(res,404,{error:'Файл не найден'});
+    if(!canAccessThread(user,file.thread_id))return send(res,403,{error:'Нет доступа к файлу'});
+    res.writeHead(200,{'Content-Type':file.mime||'application/octet-stream',
+      'Content-Disposition':"attachment; filename*=UTF-8''"+encodeURIComponent(file.filename),
+      'Content-Length':file.size,'X-Content-Type-Options':'nosniff','Cache-Control':'private, no-store'});
+    return res.end(file.data);
+  }
+
 
   /* веб-пуш подписки текущего пользователя */
   if (p === '/api/push/subscribe' && method === 'POST') {
@@ -1108,7 +1282,7 @@ async function api(req, res, url) {
       { title: 'Новый клиент', body: `«${c.name}» · добавил ${user.login}`, url: '/', tag: 'new-client' });
     return send(res, 201, { id: Number(r.lastInsertRowid) });
   }
-  let m = p.match(/^\/api\/clients\/(\d+)$/);
+  m = p.match(/^\/api\/clients\/(\d+)$/);
   if (m && (method === 'PUT' || method === 'DELETE')) {
     const id = Number(m[1]);
     const cur = db.prepare('SELECT * FROM clients WHERE id=? AND deleted_at IS NULL').get(id);
@@ -1997,18 +2171,23 @@ async function api(req, res, url) {
     const id = Number(m[1]);
     const cur = db.prepare('SELECT * FROM tasks WHERE id=? AND deleted_at IS NULL').get(id);
     if (!cur) return send(res, 404, { error: 'Задача не найдена' });
-    if (user.role !== 'admin' && cur.created_by !== user.login)
-      return send(res, 403, { error: 'Задачу может изменять только её автор или администратор' });
+    const isTaskMember=isTaskParticipant(id,user.login);
+    if (user.role !== 'admin' && cur.created_by !== user.login && !isTaskMember)
+      return send(res, 403, { error: 'Нет доступа к этой задаче' });
     const linkedDealForTask = cur.deal_id
       ? db.prepare('SELECT * FROM deals WHERE id=? AND deleted_at IS NULL').get(cur.deal_id) : null;
     if (linkedDealForTask && linkedDealForTask.stage === 'done')
       return send(res, 409, { error: 'Задачи закрытого объекта нельзя изменять: фактическая прибыль уже зафиксирована' });
     if (method === 'DELETE') {
+      if (user.role !== 'admin' && cur.created_by !== user.login)
+        return send(res,403,{error:'Удалить задачу может только её автор или администратор'});
       db.prepare('UPDATE tasks SET deleted_at=?, updated_by=? WHERE id=?').run(now(), user.login, id);
       audit(user.login, 'delete', 'task', id, `Удалена задача «${cur.title}» (мягкое удаление)`);
       return send(res, 200, { ok: true });
     }
     const b = await readBody(req);
+    if (isTaskMember && user.role !== 'admin' && cur.created_by !== user.login && (b.title !== undefined || b.due_date !== undefined))
+      return send(res,403,{error:'Участник чата может отмечать выполнение задачи; название и срок меняет автор или администратор'});
     const next = { title: str(b.title,300) || cur.title,
       due_date: b.due_date !== undefined ? str(b.due_date,32) : cur.due_date,
       done: b.done !== undefined ? (b.done ? 1 : 0) : cur.done };

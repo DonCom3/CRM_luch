@@ -7,7 +7,7 @@
   "private": true,
   "scripts": {
     "start": "node server.js",
-    "test": "node test/finance.js && node test/ui-regression.js && node test/animation.js && node test/sales.js && node test/smoke.js && node test/push.js && node test/doc-search.js && node test/supply.js && node test/chats.js"
+    "test": "node test/finance.js && node test/ui-regression.js && node test/animation.js && node test/sales.js && node test/smoke.js && node test/push.js && node test/doc-search.js && node test/supply.js && node test/chats.js && node test/standalone-chats.js"
   },
   "dependencies": {
     "pdfjs-dist": "6.5.438"

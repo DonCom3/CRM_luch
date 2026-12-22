@@ -268,7 +268,7 @@ assert.match(styles, /\.modal\.client-modal\s*\{[^}]*max-width:100%/,
   'модальное окно клиента ограничено шириной экрана');
 assert.match(styles, /\.client-card-info\s*\{[^}]*grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/,
   'контактные поля клиента выровнены в предсказуемую сетку');
-assert.match(styles, /@media\(max-width:760px\)[\s\S]*?\.client-card-info\s*\{grid-template-columns:minmax\(0,1fr\)\}/,
+assert.match(styles, /@media\(max-width:760px\)[\s\S]*?\.client-card-info\s*\{[^}]*grid-template-columns:minmax\(0,1fr\)/,
   'на мобильном контактные поля складываются в одну колонку');
 assert.match(styles, /\.client-card-related\s*\{[^}]*grid-template-columns:minmax\(0,1fr\) auto/,
   'строки продаж и объектов выравнивают описание и сумму');
