@@ -1455,12 +1455,30 @@ function clientCard(c) {
   if(!c)return;
   const leads=(S.leads||[]).filter(l=>l.client_id===c.id), deals=S.deals.filter(d=>d.client_id===c.id);
   const total=deals.filter(d=>d.stage!=='refusal').reduce((s,d)=>s+(d.amount||0),0), debt=deals.reduce((s,d)=>s+(d.debt||0),0);
-  modal(`<h2>${esc(c.name)}</h2><div class="muted">${esc(c.contact)} · ${esc(c.phone)} · ${esc(c.email)}</div>${c.note?`<div class="muted">${esc(c.note)}</div>`:''}
-    <h3 class="sec">Продажи до заключения договора (${leads.length})</h3>
-    <div>${leads.map(l=>`<button type="button" class="row client-related-row" data-client-lead="${l.id}"><span><b>${esc(l.title)}</b><span class="muted">${esc(l.service)} · ${SALES_STAGE_LABELS[l.stage]}</span></span><b>${money(l.estimated_amount)}</b></button>`).join('')||'<div class="muted">Продаж пока нет</div>'}</div>
-    <h3 class="sec">Объекты в исполнении (${deals.length})</h3><div class="muted">Сумма объектов: ${money(total)}${debt?` · задолженность: <span class="overdue">${money(debt)}</span>`:''}</div>
-    <div>${deals.map(d=>`<button type="button" class="row client-related-row" data-client-deal="${d.id}"><span><b>${esc(d.title)}</b><span class="muted">${esc(d.service)} · ${STAGE_LABELS[d.stage]} · ${esc(d.address)}</span></span><b>${money(d.amount)}</b></button>`).join('')||'<div class="muted">Объектов пока нет</div>'}</div>
-    <div class="row" style="margin-top:14px;flex-wrap:wrap">${canManageClientUI(c)?'<button class="primary" id="cc-new-sale">+ Новая продажа</button><button id="cc-edit">Изменить клиента</button><button class="danger" id="cc-delete">Удалить клиента</button>':''}<button id="cc-close">Закрыть</button></div>`);
+  const contacts=[
+    ['Контактное лицо',c.contact],
+    ['Телефон',c.phone],
+    ['Email',c.email]
+  ].filter(([,value])=>String(value||'').trim());
+  modal(`<div class="client-card">
+    <header class="client-card-head"><h2>${esc(c.name)}</h2><p>Карточка заказчика</p></header>
+    ${contacts.length?`<div class="client-card-info">${contacts.map(([label,value])=>`<div class="client-card-info-item"><span>${label}</span><b>${esc(value)}</b></div>`).join('')}</div>`:'<div class="client-card-empty-info">Контактные данные не указаны</div>'}
+    ${c.note?`<div class="client-card-note"><span>Примечание</span><p>${esc(c.note)}</p></div>`:''}
+    <section class="client-card-section">
+      <div class="client-card-section-head"><h3>Продажи до заключения договора</h3><span>${leads.length}</span></div>
+      <div class="client-card-related-list">${leads.map(l=>`<button type="button" class="client-card-related" data-client-lead="${l.id}">
+        <span class="client-card-related-main"><b>${esc(l.title)}</b><small>${esc(l.service)} · ${SALES_STAGE_LABELS[l.stage]}</small></span><b class="client-card-related-amount">${money(l.estimated_amount)}</b>
+      </button>`).join('')||'<div class="client-card-empty">Продаж пока нет</div>'}</div>
+    </section>
+    <section class="client-card-section">
+      <div class="client-card-section-head"><h3>Объекты в исполнении</h3><span>${deals.length}</span></div>
+      <div class="client-card-totals"><span>Сумма объектов <b>${money(total)}</b></span>${debt?`<span>Задолженность <b class="overdue">${money(debt)}</b></span>`:''}</div>
+      <div class="client-card-related-list">${deals.map(d=>`<button type="button" class="client-card-related" data-client-deal="${d.id}">
+        <span class="client-card-related-main"><b>${esc(d.title)}</b><small>${esc(d.service)} · ${STAGE_LABELS[d.stage]} · ${esc(d.address)}</small></span><b class="client-card-related-amount">${money(d.amount)}</b>
+      </button>`).join('')||'<div class="client-card-empty">Объектов пока нет</div>'}</div>
+    </section>
+    <footer class="client-card-actions">${canManageClientUI(c)?'<button class="primary" id="cc-new-sale">+ Новая продажа</button><button id="cc-edit">Изменить клиента</button><button class="danger" id="cc-delete">Удалить клиента</button>':''}<button id="cc-close">Закрыть</button></footer>
+  </div>`, 'client-modal');
   $('#cc-close').onclick=closeModal;
   if(canManageClientUI(c)){
     $('#cc-edit').onclick=()=>clientForm(c);
