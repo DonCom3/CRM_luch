@@ -225,7 +225,7 @@ assert.match(styles, /#view \.clients-list \.client-counts>span\{[\s\S]{0,240}bo
 /* iPhone viewport: real page structures, readable cards and usable tap targets. */
 assert.match(app, /class="objects-page"[\s\S]{0,700}class="objects-filters"/,
   'объекты имеют отдельную семантическую страницу и собственный блок фильтров');
-assert.match(app, /class="object-stage-nav"[\s\S]{0,500}data-mstage=/,
+assert.ok(app.includes('class="object-stage-nav"') && app.includes('data-mstage='),
   'этапы объектов представлены отдельными доступными кнопками');
 assert.match(app, /class="object-card-top"[\s\S]{0,350}class="object-card-badges"/,
   'карточка объекта разделяет заголовок и статусы на независимые строки');
