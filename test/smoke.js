@@ -93,6 +93,9 @@ function assert(cond, msg) { if (!cond) throw new Error('FAIL: ' + msg); console
       body: { full_name: 'x'.repeat(1_000_100) } });
     assert(oversizedBody.status === 413,
       'запрос больше лимита отклоняется с HTTP 413, без накопления тела в памяти');
+    const malformedCookie = await fetch(base + '/api/state', { headers: { Cookie: 'crm_session=%' } });
+    assert(malformedCookie.status === 401,
+      'повреждённое cookie обрабатывается как неавторизованный запрос, а не HTTP 500');
     r = await req('/api/clients', { method: 'POST', body: { name: 'ООО Тест', contact: 'Иван', phone: '+7 900 000-00-00' } });
     assert(r.status === 201, 'клиент создан'); const clientId = r.data.id;
     r = await req('/api/clients', { method: 'POST', body: { name: 'Плохой телефон', phone: '12345' } });
