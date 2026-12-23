@@ -293,5 +293,5 @@ assert.match(styles, /\.client-card-related\s*\{[^}]*grid-template-columns:minma
 assert.match(styles, /@media\(max-width:760px\)[\s\S]*?\.client-card-related\s*\{grid-template-columns:minmax\(0,1fr\)/,
   'на мобильном сумма переносится под описание без горизонтального сдвига');
 
-assert.match(server, /const relative = path\\.relative\\(PUBLIC_DIR, full\\)[\\s\\S]{0,240}relative === '\\.\\.'[\\s\\S]{0,180}path\\.isAbsolute\\(relative\\)/,
+assert.match(server, /const relative = path\.relative\(PUBLIC_DIR, full\)[\s\S]{0,240}relative === '\.\.'[\s\S]{0,180}path\.isAbsolute\(relative\)/,
   'статический сервер отклоняет выход за пределы public по нормализованному пути');
