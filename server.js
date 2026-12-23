@@ -266,20 +266,46 @@ function send(res, code, body, type = 'application/json; charset=utf-8') {
 }
 function readBody(req, limit = 1e6) {
   return new Promise((resolve, reject) => {
-    let size = 0; const chunks = [];
-    req.on('data', c => { size += c.length; if (size > limit) reject(new Error('too large')); chunks.push(c); });
+    let size = 0, settled = false;
+    const chunks = [];
+    const fail = (message, statusCode) => {
+      if (settled) return;
+      settled = true;
+      chunks.length = 0;
+      const error = new Error(message);
+      error.statusCode = statusCode;
+      reject(error);
+    };
+    req.on('data', chunk => {
+      if (settled) return; // после отказа продолжаем читать поток, но не держим его в памяти
+      size += chunk.length;
+      if (size > limit) return fail('too large', 413);
+      chunks.push(chunk);
+    });
     req.on('end', () => {
+      if (settled) return;
+      settled = true;
       if (!chunks.length) return resolve({});
       try { resolve(JSON.parse(Buffer.concat(chunks).toString())); }
-      catch { reject(new Error('bad json')); }
+      catch {
+        const error = new Error('bad json');
+        error.statusCode = 400;
+        reject(error);
+      }
     });
-    req.on('error', reject);
+    req.on('error', error => fail(error.message || 'request error', 400));
+    req.on('aborted', () => fail('request aborted', 400));
   });
 }
 function cookies(req) {
   const out = {};
   for (const part of (req.headers.cookie || '').split(';')) {
-    const i = part.indexOf('='); if (i > 0) out[part.slice(0,i).trim()] = decodeURIComponent(part.slice(i+1).trim());
+    const i = part.indexOf('=');
+    if (i <= 0) continue;
+    const key = part.slice(0, i).trim(), value = part.slice(i + 1).trim();
+    /* Некорректное percent-encoding в чужом cookie не должно ломать весь запрос. */
+    try { out[key] = decodeURIComponent(value); }
+    catch { out[key] = value; }
   }
   return out;
 }
@@ -2473,8 +2499,10 @@ const server = http.createServer(async (req, res) => {
         icons: [{ src: '/icon.png', sizes: '512x512', type: 'image/png', purpose: 'any' }] }));
     }
     let file = url.pathname === '/' ? '/index.html' : url.pathname;
-    const full = path.normalize(path.join(PUBLIC_DIR, file));
-    if (!full.startsWith(PUBLIC_DIR) || !fs.existsSync(full) || fs.statSync(full).isDirectory())
+    const full = path.resolve(PUBLIC_DIR, '.' + file);
+    const relative = path.relative(PUBLIC_DIR, full);
+    if (relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)
+      || !fs.existsSync(full) || fs.statSync(full).isDirectory())
       return send(res, 404, 'Не найдено', 'text/plain; charset=utf-8');
     const ext = path.extname(full).toLowerCase();
     const isKp = url.pathname === '/kp-generator.html';
@@ -2494,7 +2522,13 @@ const server = http.createServer(async (req, res) => {
     fs.createReadStream(full).pipe(res);
   } catch (e) {
     console.error(e);
-    if (!res.headersSent) send(res, 500, { error: 'Внутренняя ошибка' });
+    if (!res.headersSent && !res.destroyed) {
+      const status = Number.isInteger(e.statusCode) && e.statusCode >= 400 && e.statusCode < 500
+        ? e.statusCode : 500;
+      const message = status === 413 ? 'Тело запроса слишком большое'
+        : status === 400 ? 'Некорректный или прерванный запрос' : 'Внутренняя ошибка';
+      send(res, status, { error: message });
+    }
   }
 });
 server.listen(PORT, () => console.log(`CRM «ЛучСтрой Групп» слушает порт ${PORT}, база: ${DATA_DIR}/crm.db`));
