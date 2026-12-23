@@ -676,7 +676,13 @@ function bindDealTabNavigation(tabBar, dealLayout) {
     dealLayout.querySelectorAll('[data-pane]').forEach(pane => {
       pane.hidden = pane.dataset.pane !== dealTab;
     });
-    if (dealTab === 'chat') scrollChatBottom();
+    if (dealTab === 'chat') {
+      scrollChatBottom();
+      // Keep focus inside the visible object chat. Calling focus synchronously
+      // from the user's tab click allows iOS Safari to present its keyboard.
+      const chatInput = dealLayout.querySelector('#chat-text');
+      if (chatInput) chatInput.focus({ preventScroll: true });
+    }
   });
 }
 
