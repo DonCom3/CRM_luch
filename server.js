@@ -300,7 +300,12 @@ function readBody(req, limit = 1e6) {
 function cookies(req) {
   const out = {};
   for (const part of (req.headers.cookie || '').split(';')) {
-    const i = part.indexOf('='); if (i > 0) out[part.slice(0,i).trim()] = decodeURIComponent(part.slice(i+1).trim());
+    const i = part.indexOf('=');
+    if (i <= 0) continue;
+    const key = part.slice(0, i).trim(), value = part.slice(i + 1).trim();
+    /* Некорректное percent-encoding в чужом cookie не должно ломать весь запрос. */
+    try { out[key] = decodeURIComponent(value); }
+    catch { out[key] = value; }
   }
   return out;
 }
@@ -2494,8 +2499,10 @@ const server = http.createServer(async (req, res) => {
         icons: [{ src: '/icon.png', sizes: '512x512', type: 'image/png', purpose: 'any' }] }));
     }
     let file = url.pathname === '/' ? '/index.html' : url.pathname;
-    const full = path.normalize(path.join(PUBLIC_DIR, file));
-    if (!full.startsWith(PUBLIC_DIR) || !fs.existsSync(full) || fs.statSync(full).isDirectory())
+    const full = path.resolve(PUBLIC_DIR, '.' + file);
+    const relative = path.relative(PUBLIC_DIR, full);
+    if (relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)
+      || !fs.existsSync(full) || fs.statSync(full).isDirectory())
       return send(res, 404, 'Не найдено', 'text/plain; charset=utf-8');
     const ext = path.extname(full).toLowerCase();
     const isKp = url.pathname === '/kp-generator.html';
