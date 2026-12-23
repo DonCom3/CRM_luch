@@ -302,11 +302,13 @@ if (process.env.CRM_DEMO_DATA === '1') {
         [admin,'Отлично. Напиши, когда заказчик подтвердит дату.']
       ]);
       const addDealMessage = db.prepare("INSERT INTO deal_messages(deal_id,login,text,created_at) VALUES(?,?,?,?)");
-      for (const [dealIndex, messages] of [
+      const dealMessages = [
         [[admin,'Коллеги, подтвердите дату выхода монтажной бригады.'],[manager1,'Заказчик предварительно подтвердил понедельник.'],[admin,'Зафиксируй это в графике и сообщи снабжению.']],
         [[manager1,'Планирую обследование инженерных систем. Есть ли актуальные планы БТИ?'],[admin,'Запроси у заказчика планы и приложи в документы объекта.']],
         [[manager2,'Черновик КП подготовлен, проверяю состав оборудования.'],[admin,'Проверь, чтобы спецификация и смета совпадали по позициям.']]
-      ]) for (const [login,text] of messages) addDealMessage.run(deals[dealIndex],login,text,stamp);
+      ];
+      for (const [dealIndex,messages] of dealMessages.entries())
+        for (const [login,text] of messages) addDealMessage.run(deals[dealIndex],login,text,stamp);
       const addParticipant = db.prepare("INSERT OR IGNORE INTO deal_participants(deal_id,login,added_by,created_at) VALUES(?,?,?,?)");
       addParticipant.run(deals[0],admin,manager1,stamp);
       addParticipant.run(deals[1],admin,manager1,stamp);
