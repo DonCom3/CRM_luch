@@ -60,6 +60,7 @@ assert.notEqual(end, -1, 'функция обработчика имеет за�
 const source = app.slice(start, end + 2);
 
 let chatScrolls = 0;
+let chatFocuses = 0;
 const sandbox = { dealTab: 'object', scrollChatBottom: () => { chatScrolls++; } };
 vm.runInNewContext(source + '\nglobalThis.bind = bindDealTabNavigation;', sandbox);
 
@@ -81,6 +82,13 @@ const layout = {
   querySelectorAll(selector) {
     assert.equal(selector, '[data-pane]');
     return panes;
+  },
+  querySelector(selector) {
+    assert.equal(selector, '#chat-text');
+    return { focus(options) {
+      assert.equal(options.preventScroll, true);
+      chatFocuses++;
+    } };
   }
 };
 
@@ -96,6 +104,15 @@ assert.deepEqual(panes.map(pane => pane.hidden), [true, true, true, false],
   'после клика видна только панель выбранной вкладки');
 buttons.find(button => button.dataset.dealtab === 'chat').onclick();
 assert.equal(chatScrolls, 1, 'при открытии чата выполняется прокрутка к последним сообщениям');
+assert.equal(chatFocuses, 1, 'при открытии чата фокус переходит в поле ввода для вызова клавиатуры на iOS');
+assert.match(app, /chatInput\.focus\(\{ preventScroll: true \}\)/,
+  'фокус поля ввода выполняется непосредственно по нажатию вкладки');
+assert.match(styles, /\.modal\.deal-modal \.deal-layout\[data-active="chat"\][\s\S]{0,260}display:flex/,
+  'мобильный чат занимает отдельную вертикальную область модального окна');
+assert.match(styles, /\.modal\.deal-modal \.deal-chat \.chat-messages[\s\S]{0,300}-webkit-overflow-scrolling:touch/,
+  'история сообщений имеет независимую нативную прокрутку на iOS');
+assert.match(styles, /\.modal\.deal-modal \.deal-chat \.chat-input textarea[\s\S]{0,160}font-size:16px/,
+  'поле ввода использует размер шрифта без авто-зумирования iOS');
 
 // The tab bar is outside .deal-layout: preserve the correct DOM lookup.
 assert.match(app, /bindDealTabNavigation\(dealTabs, dealLayout\)/,

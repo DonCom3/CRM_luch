@@ -1698,3 +1698,45 @@ header.top .top-actions #push-ui button{max-width:100%}
 .client-import-hint{margin:0;color:var(--fg-muted);font-size:11px;line-height:1.4}
 .client-import-actions{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}
 @media(max-width:560px){.client-import-mapping{grid-template-columns:minmax(0,1fr)}.client-import-actions>*{flex:1;min-width:0}}
+
+
+/* Object chat: mobile modal must own the viewport, not inherit the desktop
+   380px side column. Keep the message list independently touch-scrollable. */
+@media(max-width:760px){
+  .modal-back:has(.modal.deal-modal){
+    padding:0;overflow:hidden;align-items:stretch;justify-content:stretch;
+  }
+  .modal.deal-modal{
+    display:flex;flex-direction:column;
+    width:100%;max-width:100%;height:100vh;height:100dvh;
+    max-height:100vh;max-height:100dvh;
+    margin:0;padding:12px 12px max(8px,env(safe-area-inset-bottom));
+    border-radius:0;overflow-y:auto;overscroll-behavior:contain;
+  }
+  .modal.deal-modal:has(.deal-layout[data-active="chat"]){overflow:hidden}
+  .modal.deal-modal .deal-tabs{flex:0 0 auto;min-height:40px}
+  .modal.deal-modal .deal-layout[data-active="chat"]{
+    display:flex;flex:1 1 auto;flex-direction:column;
+    min-height:0;overflow:hidden;grid-template-columns:minmax(0,1fr);
+  }
+  .modal.deal-modal .deal-layout[data-active="chat"] .deal-left{display:none}
+  .modal.deal-modal .deal-layout[data-active="chat"] .deal-chat{
+    display:flex;position:static;top:auto;
+    flex:1 1 auto;width:100%;max-width:100%;
+    height:auto;min-height:0;max-height:none;
+    margin:0;overflow:hidden;
+  }
+  .modal.deal-modal .deal-chat .chat-messages{
+    flex:1 1 auto;min-height:0;max-height:none;
+    overflow-y:auto;overscroll-behavior-y:contain;
+    -webkit-overflow-scrolling:touch;touch-action:pan-y;
+    scroll-behavior:auto;
+  }
+  .modal.deal-modal .deal-chat .chat-input{
+    flex:0 0 auto;padding-bottom:max(8px,env(safe-area-inset-bottom));
+  }
+  .modal.deal-modal .deal-chat .chat-input textarea{
+    min-height:40px;max-height:96px;font-size:16px;
+    touch-action:manipulation;
+  }
+}
