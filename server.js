@@ -252,6 +252,72 @@ for (const u of SEED_USERS) {
   console.log(`[seed] создан пользователь ${u.login} (${u.role}), при входе потребуется смена пароля`);
 }
 
+
+/* Демонстрационные данные включаются ТОЛЬКО явным флагом CRM_DEMO_DATA=1.
+   Используются только тестовые контакты/объекты; production по умолчанию не затрагивается. */
+if (process.env.CRM_DEMO_DATA === '1') {
+  const demoExists = db.prepare("SELECT id FROM clients WHERE name='ДЕМО · ООО СеверПожМонтаж' AND deleted_at IS NULL").get();
+  if (!demoExists) {
+    const stamp = now();
+    const admin = db.prepare("SELECT login FROM users WHERE role='admin' AND disabled=0 ORDER BY id LIMIT 1").get()?.login;
+    const managers = db.prepare("SELECT login FROM users WHERE role='manager' AND disabled=0 ORDER BY id LIMIT 2").all().map(x => x.login);
+    if (admin && managers.length >= 2) {
+      const [manager1, manager2] = managers;
+      const addClient = db.prepare("INSERT INTO clients(name,contact,phone,email,note,created_by,updated_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)");
+      const addDeal = db.prepare("INSERT INTO deals(title,client_id,stage,service,address,area,amount,contract_amount,advance,paid,source,next_step,next_step_date,created_by,updated_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)");
+      const addLead = db.prepare("INSERT INTO leads(client_id,title,service,stage,source,estimated_amount,address,area,next_step,next_step_date,notes,created_by,updated_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)");
+      const clients = [
+        addClient.run('ДЕМО · ООО СеверПожМонтаж','Иван Петров','+7 900 000-11-01','demo-sever@example.invalid','Демонстрационная запись. Не реальный заказчик.',manager1,manager1,stamp,stamp),
+        addClient.run('ДЕМО · БЦ Речной','Мария Соколова','+7 900 000-11-02','demo-rechnoi@example.invalid','Демонстрационная запись. Не реальный заказчик.',manager1,manager1,stamp,stamp),
+        addClient.run('ДЕМО · Складской комплекс Восток','Алексей Орлов','+7 900 000-11-03','demo-vostok@example.invalid','Демонстрационная запись. Не реальный заказчик.',manager2,manager2,stamp,stamp)
+      ].map(x => Number(x.lastInsertRowid));
+      const deals = [
+        Number(addDeal.run('ДЕМО · Монтаж АПС и СОУЭ — склад №1',clients[0],'work','Монтаж','Москва, ул. Промышленная, 12',1800,2450000,2450000,735000,735000,'Сайт','Согласовать график монтажа','2026-12-28',manager1,manager1,stamp,stamp).lastInsertRowid),
+        Number(addDeal.run('ДЕМО · ТО систем пожарной защиты — БЦ Речной',clients[1],'survey','ТО','Москва, Ленинградский проспект, 40',6200,480000,0,0,0,'Рекомендация','Назначить обследование','2026-12-26',manager1,manager1,stamp,stamp).lastInsertRowid),
+        Number(addDeal.run('ДЕМО · Проектирование АПС — склад Восток',clients[2],'proposal','Проектирование','Московская область, г. Химки, 8',3400,890000,0,0,0,'Звонок','Подготовить КП','2026-12-27',manager2,manager2,stamp,stamp).lastInsertRowid)
+      ];
+      addLead.run(clients[1],'ДЕМО · Запрос на обслуживание второго корпуса','ТО','contacted','Сайт',210000,'Москва, Ленинградский проспект, 40',2100,'Уточнить состав систем','2026-12-29','Тестовая заявка для проверки воронки',manager1,manager1,stamp,stamp);
+      addLead.run(clients[2],'ДЕМО · Расширение системы пожарной сигнализации','Монтаж','first_contact','Рекомендация',1250000,'Московская область, г. Химки, 8',3400,'Связаться с заказчиком','2026-12-30','Тестовая заявка для проверки воронки',manager2,manager2,stamp,stamp);
+      const addTask = db.prepare("INSERT INTO tasks(title,client_id,deal_id,due_date,done,created_by,updated_by,created_at,updated_at) VALUES(?,?,?,?,0,?,?,?,?)");
+      const taskId = Number(addTask.run('ДЕМО · Подготовить план-график работ',clients[0],deals[0],'2026-12-28',manager1,manager1,stamp,stamp).lastInsertRowid);
+      const addTaskMember = db.prepare("INSERT INTO task_participants(task_id,login,added_by,created_at) VALUES(?,?,?,?)");
+      for (const login of [admin,manager1]) addTaskMember.run(taskId,login,admin,stamp);
+      const addThread = db.prepare("INSERT INTO chat_threads(kind,title,task_id,direct_key,created_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?)");
+      const addMember = db.prepare("INSERT INTO chat_thread_members(thread_id,login,added_by,created_at) VALUES(?,?,?,?)");
+      const addThreadMessage = db.prepare("INSERT INTO chat_thread_messages(thread_id,login,text,created_at) VALUES(?,?,?,?)");
+      const createThread = (kind,title,task,logins,messages) => {
+        const directKey = kind==='direct' ? [...logins].sort((a,b)=>a.localeCompare(b)).join('|') : null;
+        const id = Number(addThread.run(kind,title,task,directKey,admin,stamp,stamp).lastInsertRowid);
+        for (const login of logins) addMember.run(id,login,admin,stamp);
+        for (const [login,text] of messages) addThreadMessage.run(id,login,text,stamp);
+        return id;
+      };
+      createThread('task','ДЕМО · План-график работ',taskId,[admin,manager1],[
+        [admin,'Подготовь, пожалуйста, план-график по монтажу на складе №1.'],
+        [manager1,'Принял. Разобью работы по зонам и согласую доступ на объект.'],
+        [admin,'Добавь отдельным пунктом проверку линий и исполнительную документацию.']
+      ]);
+      createThread('direct','',null,[admin,manager1],[
+        [manager1,'Доброе утро. По объекту склада уточнил доступ на площадку.'],
+        [admin,'Отлично. Напиши, когда заказчик подтвердит дату.']
+      ]);
+      const addDealMessage = db.prepare("INSERT INTO deal_messages(deal_id,login,text,created_at) VALUES(?,?,?,?)");
+      for (const [dealIndex, messages] of [
+        [[admin,'Коллеги, подтвердите дату выхода монтажной бригады.'],[manager1,'Заказчик предварительно подтвердил понедельник.'],[admin,'Зафиксируй это в графике и сообщи снабжению.']],
+        [[manager1,'Планирую обследование инженерных систем. Есть ли актуальные планы БТИ?'],[admin,'Запроси у заказчика планы и приложи в документы объекта.']],
+        [[manager2,'Черновик КП подготовлен, проверяю состав оборудования.'],[admin,'Проверь, чтобы спецификация и смета совпадали по позициям.']]
+      ]) for (const [login,text] of messages) addDealMessage.run(deals[dealIndex],login,text,stamp);
+      const addParticipant = db.prepare("INSERT OR IGNORE INTO deal_participants(deal_id,login,added_by,created_at) VALUES(?,?,?,?)");
+      addParticipant.run(deals[0],admin,manager1,stamp);
+      addParticipant.run(deals[1],admin,manager1,stamp);
+      addParticipant.run(deals[2],admin,manager2,stamp);
+      console.log('[demo] создан комплект демонстрационных клиентов, объектов, заявок и чатов');
+    } else {
+      console.warn('[demo] демонстрационные данные не созданы: требуются admin и два manager');
+    }
+  }
+}
+
 function audit(login, action, entity, entityId, summary) {
   db.prepare('INSERT INTO audit_log(login,action,entity,entity_id,summary,created_at) VALUES(?,?,?,?,?,?)')
     .run(login, action, entity, entityId ?? null, summary || '', now());
