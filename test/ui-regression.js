@@ -121,6 +121,9 @@ assert.ok(app.includes("!l.converted_deal_id&&l.stage==='negotiation'?\`<div cla
   'сумма подписанного договора показывается только на этапе переговоров');
 assert.match(app, /id="lead-event-add"/, 'в истории продажи можно фиксировать звонки, встречи и комментарии');
 assert.match(app, /id="cc-new-sale"/, 'новая продажа создаётся из единой карточки клиента');
+assert.match(app, /id="cc-new-object"/, 'создание объекта доступно прямо из карточки клиента');
+assert.match(app, /\$\('#cc-new-object'\)\.onclick=\(\)=>dealForm\(\{client_id:c\.id,stage:'contract',contract_date:localDateKey\(\)/, 'новый объект автоматически привязывается к клиенту и открывается на стадии договора с датой по московскому календарю');
+assert.match(app, /if \(created && created\.id\) await dealCard\(Number\(created\.id\)\)/, 'после сохранения новый объект сразу открывается');
 assert.match(app, /id="cc-edit"/, 'редактирование клиента доступно в его карточке');
 assert.match(app, /id="cc-delete"/, 'удаление клиента доступно в его карточке');
 assert.doesNotMatch(app, /dealLayout\?\.querySelectorAll\('\[data-dealtab\]'\)/,

@@ -641,7 +641,13 @@ function dealForm(d = {}) {
     try {
       if (d.id) { await api('/api/deals/' + d.id, { method:'PUT', body });
         if (body.stage !== d.stage) glowDealId = d.id; }
-      else await api('/api/deals', { method:'POST', body });
+      else {
+        const created = await api('/api/deals', { method:'POST', body });
+        closeModal();
+        await load();
+        if (created && created.id) await dealCard(Number(created.id));
+        return;
+      }
       closeModal(); await load();
     } catch (e) { $('#f-err').textContent = e.message; }
   };
@@ -1478,11 +1484,12 @@ function clientCard(c) {
         <span class="client-card-related-main"><b>${esc(d.title)}</b><small>${esc(d.service)} · ${STAGE_LABELS[d.stage]} · ${esc(d.address)}</small></span><b class="client-card-related-amount">${money(d.amount)}</b>
       </button>`).join('')||'<div class="client-card-empty">Объектов пока нет</div>'}</div>
     </section>
-    <footer class="client-card-actions">${canManageClientUI(c)?'<button class="primary" id="cc-new-sale">+ Новая продажа</button><button id="cc-edit">Изменить клиента</button><button class="danger" id="cc-delete">Удалить клиента</button>':''}<button id="cc-close">Закрыть</button></footer>
+    <footer class="client-card-actions">${canManageClientUI(c)?'<button class="primary" id="cc-new-object">+ Новый объект</button><button id="cc-new-sale">+ Новая продажа</button><button id="cc-edit">Изменить клиента</button><button class="danger" id="cc-delete">Удалить клиента</button>':''}<button id="cc-close">Закрыть</button></footer>
   </div>`, 'client-modal');
   $('#cc-close').onclick=closeModal;
   if(canManageClientUI(c)){
     $('#cc-edit').onclick=()=>clientForm(c);
+    $('#cc-new-object').onclick=()=>dealForm({client_id:c.id,stage:'contract',contract_date:localDateKey(),next_step:'Передать объект ответственному и запустить работы'});
     $('#cc-new-sale').onclick=()=>leadForm({client_id:c.id});
     $('#cc-delete').onclick=async()=>{if(!confirm('Удалить клиента? Запись останется в журнале аудита.'))return;try{await api('/api/clients/'+c.id,{method:'DELETE'});closeModal();await load();}catch(e){alert(e.message);}};
   }
