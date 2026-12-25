@@ -91,6 +91,66 @@ function assert(cond, msg) { if (!cond) throw new Error('FAIL: ' + msg); console
     assert(r.status === 400, 'некорректный email профиля отклонён');
     r = await req('/api/clients', { method: 'POST', body: { name: 'ООО Тест', contact: 'Иван', phone: '+7 900 000-00-00' } });
     assert(r.status === 201, 'клиент создан'); const clientId = r.data.id;
+    // Сквозной приёмочный сценарий: клиент → продажа → подписанный договор → объект → сдача.
+    r = await req('/api/clients', { method: 'POST', body: {
+      name: 'ООО Сквозной тест жизненного цикла', contact: 'Тестовый заказчик',
+      phone: '+7 900 111-22-33', email: 'lifecycle@example.test'
+    } });
+    assert(r.status === 201, 'E2E: создан отдельный тестовый клиент'); const lifecycleClientId = r.data.id;
+    r = await req('/api/leads', { method: 'POST', body: {
+      client_id: lifecycleClientId, title: 'Монтаж АПС — сквозной тест',
+      service: 'Монтаж', stage: 'first_contact', source: 'E2E тест',
+      estimated_amount: 875000, address: 'Москва, тестовый объект, 1', area: 640,
+      next_step: 'Связаться с заказчиком'
+    } });
+    assert(r.status === 201, 'E2E: из карточки клиента создан лид в стадии «Первое касание»');
+    const lifecycleLeadId = r.data.id;
+    r = await req(`/api/leads/${lifecycleLeadId}/convert`, { method: 'POST', body: { contract_amount: 875000 } });
+    assert(r.status === 409, 'E2E: нельзя передать лид в объекты до подписания договора');
+    const salesStages = ['contacted','needs','meeting','proposal','negotiation'];
+    for (const stage of salesStages) {
+      r = await req(`/api/leads/${lifecycleLeadId}`, { method: 'PUT', body: { stage } });
+      assert(r.status === 200, `E2E: этап продаж «${stage}» сохранён`);
+    }
+    r = await req(`/api/leads/${lifecycleLeadId}/events`, { method: 'POST', body: {
+      kind: 'meeting', text: 'Проведено обследование, согласованы объём и условия работ'
+    } });
+    assert(r.status === 201, 'E2E: история контакта/обследования сохранена');
+    r = await req(`/api/leads/${lifecycleLeadId}/convert`, { method: 'POST', body: { contract_amount: 875000 } });
+    assert(r.status === 201 && r.data.deal_id, 'E2E: подписанный договор передан из продаж в объекты');
+    const lifecycleDealId = r.data.deal_id;
+    r = await req(`/api/leads/${lifecycleLeadId}`);
+    assert(r.status === 200 && r.data.lead.stage === 'won'
+      && r.data.lead.converted_deal_id === lifecycleDealId,
+      'E2E: продажа закрыта как выигранная и связана с созданным объектом');
+    r = await req(`/api/leads/${lifecycleLeadId}/convert`, { method: 'POST', body: { contract_amount: 875000 } });
+    assert(r.status === 409, 'E2E: повторная передача одной продажи блокируется');
+    r = await req(`/api/deals/${lifecycleDealId}`);
+    assert(r.status === 200 && r.data.deal.stage === 'contract'
+      && r.data.deal.client_id === lifecycleClientId
+      && r.data.deal.contract_amount === 875000
+      && r.data.deal.service === 'Монтаж',
+      'E2E: объект создан на стадии «Договор» с переносом клиента, услуги и суммы');
+    r = await req(`/api/deals/${lifecycleDealId}`, { method: 'PUT', body: { stage: 'work' } });
+    assert(r.status === 200, 'E2E: объект переведён в стадию «Работы»');
+    r = await req('/api/tasks', { method: 'POST', body: {
+      title: 'Выполнить монтаж и подготовить сдачу', deal_id: lifecycleDealId
+    } });
+    assert(r.status === 201, 'E2E: к объекту создана обязательная задача исполнения');
+    const lifecycleTaskId = r.data.id;
+    r = await req(`/api/deals/${lifecycleDealId}`, { method: 'PUT', body: { stage: 'done' } });
+    assert(r.status === 409, 'E2E: сдача блокируется, пока задача объекта не завершена');
+    r = await req(`/api/tasks/${lifecycleTaskId}`, { method: 'PUT', body: { done: true } });
+    assert(r.status === 200, 'E2E: задача исполнения отмечена выполненной');
+    r = await req(`/api/deals/${lifecycleDealId}`, { method: 'PUT', body: { stage: 'done' } });
+    assert(r.status === 200, 'E2E: объект успешно переведён в статус «Сдан заказчику»');
+    r = await req(`/api/deals/${lifecycleDealId}`);
+    assert(r.status === 200 && r.data.deal.stage === 'done'
+      && r.data.deal.financials?.actual_snapshot,
+      'E2E: после сдачи доступна карточка закрытого объекта и зафиксирован финансовый снимок');
+    r = await req(`/api/deals/${lifecycleDealId}`, { method: 'PUT', body: { stage: 'work' } });
+    assert(r.status === 409, 'E2E: сданный объект нельзя повторно открыть');
+
     r = await req('/api/clients', { method: 'POST', body: { name: 'Плохой телефон', phone: '12345' } });
     assert(r.status === 400, 'телефон не в формате +7(XXX)XXX-XX-XX отклонён');
     r = await req('/api/clients', { method: 'POST', body: { name: 'Плохая почта', email: 'bezsobaki.ru' } });
