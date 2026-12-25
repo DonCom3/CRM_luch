@@ -1326,6 +1326,49 @@ async function parseDocx(buf){
   const headParas=paras.filter(p=>p&&p.length>3).slice(0,6).map(p=>[p]);
   return {rows:headParas.concat(table),meta:extractDocxMeta(paras),
           text:paras.join('\n')+'\n'+table.map(r=>r.join(' ')).join('\n')};}
+/* Единая точка импорта смет: Excel, старый Excel, CSV и Word. */
+async function handleFile(file){
+  if(!file)return;
+  const name=String(file.name||'').toLowerCase();
+  const ext=name.split('.').pop();
+  const supported=['xlsx','xls','csv','docx'];
+  if(!supported.includes(ext)){
+    setStatus('err','Формат не поддерживается. Загрузите XLSX, XLS, CSV или DOCX.');
+    return;
+  }
+  const previousSections=sections;
+  setStatus('info','Читаю файл «'+esc(file.name)+'»…');
+  try{
+    const buffer=await file.arrayBuffer();
+    let rows=[],meta={};
+    if(ext==='docx'){
+      const parsed=await parseDocx(buffer);
+      rows=parsed.rows;
+      meta=Object.assign({},parsed.meta||{},{text:parsed.text||''});
+    }else{
+      if(typeof XLSX==='undefined'||!XLSX.read)
+        throw new Error('Не загрузилась библиотека Excel. Обновите страницу и попробуйте ещё раз. Если ошибка повторится, проверьте доступ к cdn.sheetjs.com.');
+      const workbook=XLSX.read(buffer,{type:'array',cellFormula:true,cellDates:false});
+      const sheetName=workbook.SheetNames&&workbook.SheetNames[0];
+      if(!sheetName)throw new Error('В файле нет листов с данными.');
+      const sheet=workbook.Sheets[sheetName];
+      if(!sheet||!sheet['!ref'])throw new Error('Первый лист файла пустой.');
+      rows=sheetRowsWithFormulas(sheet);
+      meta={text:rows.map(r=>(r||[]).join(' ')).join('\n')};
+    }
+    if(!Array.isArray(rows)||!rows.length)throw new Error('Не удалось найти строки с данными в файле.');
+    const note=prepareFromFile(rows,meta,file.name);
+    parseRows(rows,note);
+    saveDraft();
+  }catch(error){
+    sections=previousSections;
+    refresh();
+    setStatus('err','Не удалось загрузить «'+esc(file.name)+'»: '+(error&&error.message?error.message:String(error)));
+  }finally{
+    const input=$('fileInput');
+    if(input)input.value='';
+  }
+}
 /* Подготовка по загруженному файлу: шаблон по ключевым словам,
    заказчик/объект из Word — в поля (их можно править слева). */
 function prepareFromFile(rows,meta,fileName){
