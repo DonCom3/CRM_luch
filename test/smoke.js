@@ -99,7 +99,7 @@ function assert(cond, msg) { if (!cond) throw new Error('FAIL: ' + msg); console
     assert(r.status === 201, 'E2E: создан отдельный тестовый клиент'); const lifecycleClientId = r.data.id;
     r = await req('/api/leads', { method: 'POST', body: {
       client_id: lifecycleClientId, title: 'Монтаж АПС — сквозной тест',
-      service: 'Монтаж', stage: 'first_contact', source: 'Сайт',
+      service: 'Монтаж', stage: 'first_contact', source: 'E2E тест',
       estimated_amount: 875000, address: 'Москва, тестовый объект, 1', area: 640,
       next_step: 'Связаться с заказчиком'
     } });
