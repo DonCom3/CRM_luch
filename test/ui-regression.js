@@ -15,6 +15,19 @@ assert.match(server, /const SERVICES = \['Проектирование','Мон�
 assert.match(server, /UPDATE deals SET service='Монтаж' WHERE service='СОУЭ'/, 'старые объекты с услугой СОУЭ переводятся в монтаж');
 assert.match(server, /UPDATE leads SET service='Монтаж' WHERE service='СОУЭ'/, 'старые продажи с услугой СОУЭ переводятся в монтаж');
 
+// Commercial proposal generator must have a real file-import handler wired to both picker and drag/drop.
+const kpGenerator = fs.readFileSync(require.resolve('../public/kp-generator.html'), 'utf8');
+assert.match(kpGenerator, /async function handleFile\(file\)/,
+  'генератор КП содержит обработчик загрузки сметы');
+assert.match(kpGenerator, /fileInput\.onchange=\(\)=>handleFile\(fileInput\.files\[0\]\)/,
+  'выбор файла запускает импорт сметы');
+assert.match(kpGenerator, /drop\.addEventListener\('drop',[\s\S]{0,100}handleFile\(e\.dataTransfer\.files\[0\]\)/,
+  'перетаскивание файла запускает импорт сметы');
+assert.match(kpGenerator, /XLSX\.read\(buffer,\{type:'array'/,
+  'Excel и CSV читаются через SheetJS');
+assert.match(kpGenerator, /await parseDocx\(buffer\)/,
+  'Word DOCX разбирается встроенным парсером');
+
 // Excel client registry import regression checks.
 assert.ok(server.includes("p === '/api/clients/import'"), 'импорт клиентской базы доступен отдельным API-маршрутом');
 assert.ok(server.includes("user.role !== 'admin'"), 'импорт доступен только администратору');
