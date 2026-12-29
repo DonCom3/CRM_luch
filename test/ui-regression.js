@@ -19,9 +19,9 @@ assert.match(server, /UPDATE leads SET service='Монтаж' WHERE service='С�
 const kpGenerator = fs.readFileSync(require.resolve('../public/kp-generator.html'), 'utf8');
 assert.match(kpGenerator, /async function handleFile\(file\)/,
   'генератор КП содержит обработчик загрузки сметы');
-assert.match(kpGenerator, /fileInput\.onchange=\(\)=>handleFile\(fileInput\.files\[0\]\)/,
+assert.match(kpGenerator, /fileInput\.addEventListener\('change'/,
   'выбор файла запускает импорт сметы');
-assert.match(kpGenerator, /drop\.addEventListener\('drop',[\s\S]{0,100}handleFile\(e\.dataTransfer\.files\[0\]\)/,
+assert.match(kpGenerator, /drop\.addEventListener\('drop',[\s\S]{0,300}handleFile\(file\)/,
   'перетаскивание файла запускает импорт сметы');
 assert.match(kpGenerator, /XLSX\.read\(buffer,\{type:'array'/,
   'Excel и CSV читаются через SheetJS');
@@ -308,3 +308,13 @@ assert.match(styles, /\.client-card-related\s*\{[^}]*grid-template-columns:minma
   'строки продаж и объектов выравнивают описание и сумму');
 assert.match(styles, /@media\(max-width:760px\)[\s\S]*?\.client-card-related\s*\{grid-template-columns:minmax\(0,1fr\)/,
   'на мобильном сумма переносится под описание без горизонтального сдвига');
+
+
+/* KP generator: file selection/drop must be wired and the manual build action must be present. */
+const kp = kpGenerator;
+assert.match(kp, /id="btnBuildKp"[^>]*>Собрать КП/,
+  'генератор КП предоставляет явную кнопку сборки');
+assert.match(kp, /document\.addEventListener\(ev,e=>e\.preventDefault\(\)\)/,
+  'браузер не перехватывает файл при сбросе за пределами зоны импорта');
+assert.match(kp, /window\.__luchXlsxLoadError/,
+  'ошибка загрузки SheetJS отображается пользователю');

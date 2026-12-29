@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ЛучСтрой Групп — генератор КП</title>
-<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js" integrity="sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT" crossorigin="anonymous"></script>
+<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js" integrity="sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT" crossorigin="anonymous" onerror="window.__luchXlsxLoadError=true"></script>
 <style>
 :root{--bg:#232629;--panel:#2b2f33;--panel2:#343a40;--line:#454b52;--txt:#f3f4f6;--mut:#9ca3af;--y:#f43f4e;--yd:#d90429;--red:#f87171;--green:#4ade80}
 *{box-sizing:border-box}
@@ -85,6 +85,7 @@ table.est [contenteditable]{outline:none;color:#161a20}table.est [contenteditabl
   <h2>1. Смета</h2>
   <div class="drop" id="drop">Перетащите сюда смету .xlsx / .xls / .csv / .docx<br>или нажмите, чтобы выбрать файл</div>
   <input type="file" id="fileInput" accept=".xlsx,.xls,.csv,.docx" hidden>
+  <button class="btn primary" id="btnBuildKp" type="button">Собрать КП</button>
   <div class="field"><label>Шаблон КП (по файлу подберётся автоматически)</label>
     <select id="presetSelect">
       <option value="antifire">ВПВ AntiFire</option>
@@ -1424,11 +1425,22 @@ loadDraft();
 if(!PRESETS[S.preset])S.preset='antifire';
 renderFields();renderPartners();syncPresetSelect();refresh();
 const drop=$('drop'),fileInput=$('fileInput');
-drop.onclick=()=>fileInput.click();
-fileInput.onchange=()=>handleFile(fileInput.files[0]);
-['dragover','dragenter'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.add('over');}));
-['dragleave','drop'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove('over');}));
-drop.addEventListener('drop',e=>handleFile(e.dataTransfer.files[0]));
+// Не полагаемся на inline onclick: отдельно обрабатываем выбор и перетаскивание.
+drop.addEventListener('click',()=>{setStatus('info','Выберите файл сметы в открывшемся окне.');fileInput.click();});
+fileInput.addEventListener('change',()=>{const file=fileInput.files&&fileInput.files[0];if(file)handleFile(file);});
+['dragover','dragenter'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();e.stopPropagation();drop.classList.add('over');}));
+['dragleave'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove('over');}));
+drop.addEventListener('drop',e=>{e.preventDefault();e.stopPropagation();drop.classList.remove('over');const file=e.dataTransfer&&e.dataTransfer.files&&e.dataTransfer.files[0];if(file)handleFile(file);else setStatus('err','Не удалось получить файл из перетаскивания. Попробуйте выбрать его кнопкой.');});
+// Не даём браузеру открыть файл вместо импорта, если его бросили за пределами зоны.
+['dragover','drop'].forEach(ev=>document.addEventListener(ev,e=>e.preventDefault()));
+$('btnBuildKp').addEventListener('click',()=>{
+  const count=sections.reduce((n,s)=>n+(s.rows||[]).length,0);
+  if($('mapper').style.display==='block'){setStatus('info','Сначала сопоставьте колонки сметы и нажмите «Применить».');$('mapper').scrollIntoView({behavior:'smooth',block:'center'});return;}
+  if(!count){setStatus('err','Сначала загрузите смету Excel, CSV или Word.');fileInput.click();return;}
+  refresh();setStatus('ok','КП собрано. Позиций: '+count+'. Проверьте данные и нажмите «Скачать PDF» или прикрепите КП к сделке.');
+  $('previewRoot').scrollIntoView({behavior:'smooth',block:'start'});
+});
+if(window.__luchXlsxLoadError)setStatus('err','Не загрузилась библиотека Excel с cdn.sheetjs.com. Файлы DOCX доступны; для Excel проверьте подключение к CDN.');
 $('btnSample').onclick=useSample;
 $('btnSampleAero').onclick=useSampleAero;
 $('presetSelect').onchange=e=>applyPreset(e.target.value);
